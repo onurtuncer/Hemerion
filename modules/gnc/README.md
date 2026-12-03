@@ -1,10 +1,11 @@
 # modules/gnc/
 
-> **Status: not implemented.** This directory contains this README and a `package.xml` — no `include/`, no `src/`,
-> no `test/`, no `CMakeLists.txt`. The root `CMakeLists.txt` skips a module with no `CMakeLists.txt` silently, so
-> there is no `hemerion_gnc` target in any preset. Everything below is design intent, decided with Aetherion on
-> 2026-10-08 and recorded step by step in [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md); the step numbers
-> below are that file's.
+> **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
+> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-03 from
+> Aetherion commit `084be34`) plus the hand-written float32 square-root skeleton (`src/sqrt_filter.cpp`). The native
+> test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
+> gate. Not done: the target build (arm-none-eabi, Renode), delayed GNSS handling, alignment, fault logic, `gnc.fmu`,
+> `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md) steps 9 to 11.
 
 ## Planned scope
 
@@ -36,10 +37,14 @@ is skipped, not modelled as a zero. The first configuration, Aetherion's `kNavBa
   unchanged. GNSS and barometer models handle the time-dependent ECEF↔LCI rotation.
 * **Updates** GNSS position, GNSS velocity, barometer. **No magnetometer** until replay equivalence (step 9) has passed
   once; `MagneticCalibration` and `WorldMagneticModel` are ready for it.
-* **Error convention** (left- or right-invariant) is still open on Aetherion's side and is part of the configuration
-  hash, so it cannot be mismatched silently.
-* **Covariance form** (Joseph, or UD / square root for float32) is decided by Aetherion's step 7b against truth, and is
-  an input to the skeleton.
+* **Error convention**: right-invariant is the default and the one delivered; the convention stays a template parameter
+  on Aetherion's side and is part of the configuration hash, so it cannot be mismatched silently. (Aetherion,
+  2026-12-03: RI is better on a rocket ascent and under large heading error, LI in long non-accelerating flight far from
+  the origin.)
+* **Covariance form**: square root, `P = S S^T` with S in float32 (decided 2026-12-03; part of the hash as
+  `covariance=square-root`). Time update by QR of `[Phi S, Lq]^T`, measurement update by Potter's square-root update on
+  whitened scalar rows, chained in error-state space with one retraction at the end. A Joseph-form float32 covariance
+  loses positive definiteness for the right-invariant error.
 
 Indices are never hard-coded: the skeleton is written against the generated block offsets.
 
