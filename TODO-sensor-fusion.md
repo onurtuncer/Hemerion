@@ -608,18 +608,13 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       (attitude), 0.36 sigma (accel bias), 0.24 sigma (gyro bias) and 0.04
       sigma or less elsewhere of the reference's own uncertainty, and the same
       figures come out of the skeleton in double and in long double, so float32
-      rounding adds about 0.01 sigma at most. The remaining difference is
-      between the skeleton and the reference: the variance of the weakly
-      observable accel-bias z direction ends at about 0.5x the reference's
-      (1.1e-6 against 1.9e-6 after 60 s, drifting from t = 12 s). The
-      Joseph-form reference (Aetherion's filter in double, form switched)
-      reproduces the skeleton's value to three digits, so Aetherion's own
-      square-root form is the odd one out; per-step checks show its update
-      equals Joseph from the same pre-state to 1e-15, its predict differs from
-      Joseph by up to 2e-6 (normalised) at some steps. Aetherion has to settle
-      which recursion is right (a long-double or quad-precision covariance
-      recursion on the recorded Phi, Qd, H, R would do it) before float32
-      tolerances for long runs are agreed. The test gates the 60 s run at 0.5
+      rounding adds about 0.01 sigma at most. The remaining difference
+      was in Aetherion's square-root reference, not the skeleton: a quad
+      recursion showed Aetherion's `psdFactor` dropped small Qd variances; it is
+      fixed (equilibration, 2026-12-03) and the committed 1 s golden was
+      regenerated. Against the corrected 60 s reference the covariance deviates
+      by 2 % in float32 (0.0206, was 0.48). Float32 tolerances for long runs
+      are still to be agreed with Aetherion. The test gates the 60 s run at 0.5
       sigma and only reports the covariance deviation. `gnc.replay_refuses_wrong_hash` checks the hash gate. The test
       also checks the banner and generator marker of the generated files.
 
