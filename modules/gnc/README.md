@@ -46,6 +46,13 @@ is skipped, not modelled as a zero. The first configuration, Aetherion's `kNavBa
   whitened scalar rows, chained in error-state space with one retraction at the end. A Joseph-form float32 covariance
   loses positive definiteness for the right-invariant error.
 
+  *Reference accuracy.* The golden vectors come from Aetherion's square-root filter. Until Aetherion v0.19.1 its
+  factorisation of `Qd` dropped small variances (found with a quad-precision recursion, see Aetherion
+  `doc/sensor_fusion.rst`, "Square-root covariance"), so long replays (60 s) showed the weakly observable
+  accelerometer-bias-z variance about 0.5x the reference. That was the reference, not this skeleton. Against the
+  corrected reference the float32 skeleton deviates by 2 % in covariance over 60 s (limit 25 %). Goldens recorded
+  before v0.19.1 are not a valid reference for runs longer than about 1 s.
+
 Indices are never hard-coded: the skeleton is written against the generated block offsets.
 
 ## Rates (step 4)
