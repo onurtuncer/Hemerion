@@ -602,8 +602,25 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       Worst deviations over the 1 s run: attitude 7.7e-5, velocity 3.6e-4 m/s,
       position 6e-4 m, covariance 1e-4 relative, NIS 5e-3. The golden file
       states only float64 tolerances, so the float32 set is Hemerion's, in
-      the test (2.5x margin); agree it with Aetherion and replay a longer
-      run. `gnc.replay_refuses_wrong_hash` checks the hash gate. The test
+      the test (2.5x margin); agree it with Aetherion. **60 s replay**
+      (`generate_golden_vectors --duration 60`, 9300 records, 33 MB, not
+      committed; pass the file as argv[1]): float32 stays within 0.19 sigma
+      (attitude), 0.36 sigma (accel bias), 0.24 sigma (gyro bias) and 0.04
+      sigma or less elsewhere of the reference's own uncertainty, and the same
+      figures come out of the skeleton in double and in long double, so float32
+      rounding adds about 0.01 sigma at most. The remaining difference is
+      between the skeleton and the reference: the variance of the weakly
+      observable accel-bias z direction ends at about 0.5x the reference's
+      (1.1e-6 against 1.9e-6 after 60 s, drifting from t = 12 s). The
+      Joseph-form reference (Aetherion's filter in double, form switched)
+      reproduces the skeleton's value to three digits, so Aetherion's own
+      square-root form is the odd one out; per-step checks show its update
+      equals Joseph from the same pre-state to 1e-15, its predict differs from
+      Joseph by up to 2e-6 (normalised) at some steps. Aetherion has to settle
+      which recursion is right (a long-double or quad-precision covariance
+      recursion on the recorded Phi, Qd, H, R would do it) before float32
+      tolerances for long runs are agreed. The test gates the 60 s run at 0.5
+      sigma and only reports the covariance deviation. `gnc.replay_refuses_wrong_hash` checks the hash gate. The test
       also checks the banner and generator marker of the generated files.
 
 ### Step 10 — Close the loop
