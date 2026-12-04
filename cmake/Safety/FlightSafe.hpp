@@ -12,7 +12,7 @@
 // Flags applied inside a flight-safe region:
 //
 //   -O2                   Predictable timing; never O0 in production firmware.
-//   -fno-strict-overflow  No UB-based signed overflow folding.
+//   -fno-strict-overflow  (documented intent; GCC has no per-region form, so it is not applied -- see below)
 //   -ffp-contract=off     No fused multiply-add; deterministic FP rounding.
 //   -fno-omit-frame-pointer  Stack frames intact for fault handler unwinding.
 //   -fno-tree-vectorize   No auto-vectorisation; byte-level correctness preserved.
@@ -46,20 +46,17 @@
 // ---------------------------------------------------------------------------
 #if defined(__GNUC__) && !defined(_MSC_VER)
 
+// GCC rejects `optimize("no-strict-overflow")` (it is not an optimize-attribute option), so -fno-strict-overflow is not
+// applied per region; signed overflow stays undefined behaviour inside the region, as in the rest of the file, and
+// the skeleton's code does not rely on it. The fp-contract pragma must be a single string literal for _Pragma.
 #define HEMERION_FLIGHT_SAFE_BEGIN                                                                                     \
-  _Pragma("GCC push_options") _Pragma("GCC optimize(\"O2\")") _Pragma("GCC optimize(\"no-strict-overflow\")")          \
-      _Pragma("GCC optimize(\"no-omit-frame-pointer\")") _Pragma("GCC optimize(\"no-tree-vectorize\")")                \
-          _Pragma("GCC optimize(\"no-aggressive-loop-optimizations\")") _Pragma("GCC "                                 \
-                                                                                "optimize(\"fp-contract="              \
-                                                                                "off\")") static_assert(true,          \
-                                                                                                        "HEMERION_"    \
-                                                                                                        "FLIGHT_SAFE_" \
-                                                                                                        "BEGIN — "   \
-                                                                                                        "semicolon "   \
-                                                                                                        "required")
+  _Pragma("GCC push_options") _Pragma("GCC optimize(\"O2\")") _Pragma("GCC optimize(\"no-omit-frame-pointer\")")      \
+      _Pragma("GCC optimize(\"no-tree-vectorize\")") _Pragma("GCC optimize(\"no-aggressive-loop-optimizations\")")    \
+          _Pragma("GCC optimize(\"fp-contract=off\")")                                                               \
+              static_assert(true, "HEMERION_FLIGHT_SAFE_BEGIN: semicolon required")
 
 #define HEMERION_FLIGHT_SAFE_END                                                                                       \
-  _Pragma("GCC pop_options") static_assert(true, "HEMERION_FLIGHT_SAFE_END — semicolon required")
+  _Pragma("GCC pop_options") static_assert(true, "HEMERION_FLIGHT_SAFE_END: semicolon required")
 
 // ---------------------------------------------------------------------------
 // MSVC — host-only builds (FMU / sim / Windows shm_bridge)

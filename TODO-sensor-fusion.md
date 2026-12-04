@@ -574,19 +574,49 @@ GPS.
 
 Starts when Aetherion delivers generated C and golden vectors (its step 8).
 
-- [ ] `CMakeLists.txt`, `include/`, `src/`, `test/`; add the module so the
-      root foreach stops skipping it.
-- [ ] Check in the generated C and header under `src/`, with the configuration
-      hash. Never edit them by hand.
-- [ ] Filter skeleton, hand-written: float32, fixed-size, no heap, ETL only,
-      JSF++ rules. Covariance form as decided in Aetherion's step 7b.
-      High-rate state propagation, lower-rate covariance prediction,
-      sequential scalar updates.
-- [ ] First consumer of `HEMERION_FLIGHT_SAFE_BEGIN/END`.
-- [ ] **Replay equivalence under `test-native`**: run the golden vectors and
-      require agreement within the stated tolerance. Refuse to run if the hash
-      in the vectors differs from the hash compiled into the module. This test
-      is the contract between the two repos.
+- [x] `CMakeLists.txt`, `include/`, `src/`, `test/`; the module is built
+      (2026-12-03).
+- [x] Generated C and header checked in under `src/` with the configuration
+      hash `0x9eb76d407a6991d9` (right-invariant, `covariance=square-root`),
+      GPL-3.0-only banner, Aetherion commit `084be34` (branch
+      `iekf-rocket-ascent-scenario`, Aetherion PR #137; re-deliver from the
+      merge commit once it lands). Made with the generator built by hand
+      against CppADCodeGen master (`bd3c44f`), not the vcpkg 2.5.0 the
+      banner names; regenerate with the pinned version before release.
+- [x] Filter skeleton, hand-written (`sqrt_filter.{h,cpp}`): float32,
+      fixed-size, no heap, ETL (`etl::array`), square-root covariance as
+      decided in Aetherion's step 7b (QR time update; Potter updates on
+      whitened scalar rows, sequential, one retraction). The generated
+      functions are double and are called through small double staging
+      buffers: fine on the H743, soft-double on an F4 (measure before an F4
+      build). Open: covariance prediction every IMU sample (no batching
+      yet); `P0` and `Qd` factors are computed in double.
+- [x] First consumer of `HEMERION_FLIGHT_SAFE_BEGIN/END`. It did not
+      compile under GCC: `optimize("no-strict-overflow")` is not a valid GCC
+      option and the `fp-contract` pragma was split over two string
+      literals. Fixed in `cmake/Safety/FlightSafe.hpp` (no per-region
+      `-fno-strict-overflow` on GCC). Clang ignores the GCC pragmas (warns
+      under `-Wunknown-pragmas`); that was already so.
+- [x] **Replay equivalence under `test-native`**: `gnc.replay_equivalence`
+      replays the 155 golden records in float32 against the reference.
+      Worst deviations over the 1 s run: attitude 7.7e-5, velocity 3.6e-4 m/s,
+      position 6e-4 m, covariance 1e-4 relative, NIS 5e-3. The golden file
+      states only float64 tolerances, so the float32 set is Hemerion's, in
+      the test (2.5x margin); agree it with Aetherion. **60 s replay**
+      (`generate_golden_vectors --duration 60`, 9300 records, 33 MB, not
+      committed; pass the file as argv[1]): float32 stays within 0.19 sigma
+      (attitude), 0.36 sigma (accel bias), 0.24 sigma (gyro bias) and 0.04
+      sigma or less elsewhere of the reference's own uncertainty, and the same
+      figures come out of the skeleton in double and in long double, so float32
+      rounding adds about 0.01 sigma at most. The remaining difference
+      was in Aetherion's square-root reference, not the skeleton: a quad
+      recursion showed Aetherion's `psdFactor` dropped small Qd variances; it is
+      fixed (equilibration, 2026-12-03) and the committed 1 s golden was
+      regenerated. Against the corrected 60 s reference the covariance deviates
+      by 2 % in float32 (0.0206, was 0.48). Float32 tolerances for long runs
+      are still to be agreed with Aetherion. The test gates the 60 s run at 0.5
+      sigma and only reports the covariance deviation. `gnc.replay_refuses_wrong_hash` checks the hash gate. The test
+      also checks the banner and generator marker of the generated files.
 
 ### Step 10 — Close the loop
 
