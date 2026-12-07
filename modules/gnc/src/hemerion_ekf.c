@@ -5,7 +5,7 @@
  *
  * AETHERION-GENERATED-ESTIMATOR-CODE
  * Generated file. Do not edit; change the generator and regenerate.
- * Generator: Aetherion generate_ekf_c, commit 084be34e3fd7752e5102c814da63ca52c9015d09
+ * Generator: Aetherion generate_ekf_c, commit eb787c237c9a843131cdfef074f4dac96b9af1dc
  * CppADCodeGen: 2.5.0
  * Configuration: nav-baro-gnss16, right-invariant, hash 0x9eb76d407a6991d9
  * Not to be committed to, installed from or released with the Aetherion

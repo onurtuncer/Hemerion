@@ -346,11 +346,10 @@ int main(int argc, char** argv)
   // Short replay (the committed 1 s file): the absolute float32 set above. Long replay (a file passed as argv[1], e.g.
   // 60 s from generate_golden_vectors --duration 60): float32 and double drift apart by a fraction of the filter's own
   // uncertainty, so the criterion is the deviation against the reference's 1-sigma (limit kSigmaLimit) and the
-  // covariance's relative deviation (reported only, see below). Measured over 60 s: worst 0.36 sigma (accel bias),
-  // 0.19 sigma (attitude). The same figures come out of this skeleton in double and in long double, so they are not
-  // float32 rounding: the covariance of the weakly observable accelerometer-bias direction ends up about 0.5x the
-  // reference's, and the Joseph-form reference (Aetherion filter in double, form switched) reproduces the skeleton's
-  // value to three digits. Which recursion is right is an open question on Aetherion's side (TODO-sensor-fusion.md).
+  // covariance's relative deviation (reported only, see below). Measured over 60 s against the reference of Aetherion
+  // eb787c2 (rank-revealing psdFactor): worst 0.053 sigma (attitude, gyro bias), 0.010 sigma (accel bias), covariance
+  // 2.0 % relative. Against the earlier reference it was 0.36 sigma (accel bias): that reference dropped small Qd
+  // variances, the defect a quad-precision shadow recursion found on Aetherion's side (TODO-sensor-fusion.md, step 9).
   const bool longRun = g.records.size() > 1000;
   constexpr double kSigmaLimit = 0.5;
   for (std::size_t q = 0; q < kTol.size(); ++q)
