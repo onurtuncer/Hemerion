@@ -20,6 +20,10 @@ The figures are the filter's view of itself, so the sigma-normalised columns are
 honest; the metre columns say whether it is useful. Nothing here fails a run unless a limit is given
 (--max-position-error-m, --max-normalised-error), which is how the integration case uses it.
 
+--json writes the figures above as one object, and --errors-csv the per-sample errors and sigmas behind them
+(t_s, then e_ and sig_ per axis of position, velocity and attitude, in m, m/s and rad): what
+scripts/run_navigation_batch.py averages over seeds for the Monte Carlo NEES.
+
     python examples/f16_trim_ecos/compare_navigation.py --truth results/f16_truth.csv \\
         --estimate results/nav_estimate.csv --updates results/nav_updates.csv
 """
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import math
 import sys
 from pathlib import Path
@@ -160,6 +165,8 @@ def main() -> int:
     parser.add_argument("--max-position-error-m", type=float, help="fail if the position error ever exceeds this")
     parser.add_argument("--max-normalised-error", type=float,
                         help="fail if any position, velocity or attitude axis exceeds this many sigmas")
+    parser.add_argument("--json", type=Path, help="write the figures as JSON here")
+    parser.add_argument("--errors-csv", type=Path, help="write the per-sample errors and sigmas here")
     args = parser.parse_args()
 
     sidecar = read_sidecar(args.truth.with_suffix(".config"))
@@ -190,12 +197,24 @@ def main() -> int:
         "velocity": block_stats("velocity", v_est - v_true, sig("v", "m_s"), "m/s"),
         "attitude": block_stats("attitude", phi, sig("att", "rad"), "deg", 180.0 / math.pi),
     }
+    report["t_first_s"], report["t_last_s"], report["samples"] = float(t[0]), float(t[-1]), int(len(t))
     for name, cols in (("gyro bias", "bg"), ("accel bias", "ba")):
         unit = "rad_s" if cols == "bg" else "m_s2"
         final = est[-1, [col[f"{cols}_{a}_{unit}"] for a in "xyz"]]
         sigma = est[-1, [col[f"sig_{cols}_{a}_{unit}"] for a in "xyz"]]
         print(f"  {name:<10} final {np.array2string(final, precision=5)}  sigma {np.array2string(sigma, precision=5)}")
+        report[f"{cols}_final"], report[f"{cols}_sigma_final"] = final.tolist(), sigma.tolist()
     print(f"  baro bias  final {est[-1, col['b_baro_m']]:.3f} m  sigma {est[-1, col['sig_b_baro_m']]:.3f} m")
+    report["b_baro_final_m"] = float(est[-1, col["b_baro_m"]])
+    report["sig_b_baro_final_m"] = float(est[-1, col["sig_b_baro_m"]])
+
+    if args.errors_csv is not None:
+        blocks = (("p", p_est - p_true, sig("p", "m")), ("v", v_est - v_true, sig("v", "m_s")),
+                  ("att", phi, sig("att", "rad")))
+        names = ["t_s"] + [f"{kind}_{prefix}_{a}" for prefix, _, _ in blocks for kind in ("e", "sig") for a in "xyz"]
+        table = np.column_stack([t] + [part for _, error, sigma in blocks for part in (error, sigma)])
+        args.errors_csv.parent.mkdir(parents=True, exist_ok=True)
+        np.savetxt(args.errors_csv, table, delimiter=",", header=",".join(names), comments="", fmt="%.10g")
 
     if args.updates is not None:
         uheader, urows = read_table(args.updates)
@@ -204,6 +223,8 @@ def main() -> int:
             nis = [float(r[u["nis"]]) for r in urows if r[u["kind"]] == kind and r[u["applied"]] == "1"]
             refused = sum(1 for r in urows if r[u["kind"]] == kind and r[u["applied"]] != "1")
             if nis:
+                report.setdefault("nis", {})[kind] = {"updates": len(nis), "mean": float(np.mean(nis)),
+                                                      "refused": refused}
                 print(f"  NIS {kind:<13} {len(nis):6d} updates  mean {np.mean(nis):6.2f} (expected {dim})  "
                       f"{refused} refused")
         delays = [float(r[u["applied_at_s"]]) - float(r[u["t_s"]]) for r in urows if r[u["kind"]].startswith("gnss")]
@@ -224,6 +245,10 @@ def main() -> int:
                 failures.append(f"{name} error reached {worst:.1f} sigma > {args.max_normalised_error}")
     for failure in failures:
         print(f"FAIL: {failure}")
+    if args.json is not None:
+        report["failures"] = failures
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 1 if failures else 0
 
 

@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# ------------------------------------------------------------------------------
+# Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+#
+# SPDX-License-Identifier: GPL-3.0-only License-Filename: LICENSE
+# ------------------------------------------------------------------------------
+"""A seeded Monte Carlo batch of the flight computer as an FMU (sensor fusion step 10).
+
+Flies one NESC check-case through f16_trim_cosim --gnc once per seed, at the sensor-fusion baseline (IMU
+100 Hz, GNSS 10 Hz, --step 0.01) and unpaced (--rtf 0: gnc.fmu runs in lockstep, so the result is a function
+of the seed alone and pacing would only cost wall time). Seed N is the host's --seed N -- each sensor's seed is
+hashed from it -- and, with turbulence on, --turbulence-seed N: step7-log-batch.yml's convention, so one
+integer names the whole realisation and the same seed in both batches is the same flight.
+
+Per seed, in --out/case<case>-seed<N>/:
+
+  results/           the host's logs: f16_truth.csv and its .config sidecar, nav_estimate.csv,
+                     nav_summary.txt (the GNC FMU's counters and NIS means), the sensor logs
+  cosim.log          the host's console
+  nav_compare.txt    examples/f16_trim_ecos/compare_navigation.py against the truth, with
+  nav_compare.json   its figures and
+  nav_errors.csv     the per-sample errors and sigmas the aggregation averages
+  run.json           case, seed, command line, exit status, wall time
+
+then scripts/aggregate_navigation_batch.py writes the table over the seeds into --out (summary.md,
+summary.csv, anees.csv). The runs go one after another: the GPS FMU sends to a fixed UDP port, so two
+co-simulations on one host would hear each other's receiver. Cases 11 and 12 only: f16_autopilot_cosim
+(13.x) does not take --gnc yet.
+
+Exit status 0 when every seed ran and compared, 1 otherwise (the others are still flown and aggregated).
+
+    python scripts/run_navigation_batch.py --bin build/examples-native/examples/f16_trim_ecos \\
+        --case 11 --seeds 1-20 --stop 200 --turbulence 8 --out results/mc-case11
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+COMPARE = HERE.parent / "examples" / "f16_trim_ecos" / "compare_navigation.py"
+AGGREGATE = HERE / "aggregate_navigation_batch.py"
+CASES = {"11": 200.0, "12": 200.0}  # the reference windows, as scripts/run_integration_case.py's CASES
+
+
+def parse_seeds(text: str) -> list[int]:
+    """'1-20' or '1,3,5-8': positive, rising ranges, no repeats."""
+    seeds: list[int] = []
+    for item in text.replace(" ", "").split(","):
+        match = re.fullmatch(r"(\d+)(?:-(\d+))?", item)
+        if not match:
+            raise argparse.ArgumentTypeError(f"cannot read seeds {item!r}; give e.g. 1-20 or 1,3,5-8")
+        first, last = int(match.group(1)), int(match.group(2) or match.group(1))
+        if first < 1 or last < first or last >= 2**31:
+            raise argparse.ArgumentTypeError(f"{item!r} is not a rising range of positive seeds (0 is unseeded)")
+        seeds += range(first, last + 1)
+    if len(set(seeds)) != len(seeds):
+        raise argparse.ArgumentTypeError("a seed is listed twice")
+    return seeds
+
+
+def host_path(bin_dir: Path) -> Path:
+    for name in ("f16_trim_cosim", "f16_trim_cosim.exe"):
+        if (bin_dir / name).is_file():
+            return (bin_dir / name).resolve()
+    raise SystemExit(f"no f16_trim_cosim in {bin_dir}")
+
+
+def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
+    out.mkdir(parents=True, exist_ok=False)
+    command = [str(host), "--gnc", "--case", args.case, "--seed", str(seed), "--stop", f"{args.stop:g}",
+               "--step", "0.01", "--gps-period", "0.1", "--imu-rate", "100", "--rtf", "0"]
+    if args.turbulence > 0.0:
+        command += ["--turbulence", f"{args.turbulence:g}", "--turbulence-seed", str(seed)]
+    if args.gps_latency is not None:
+        command += ["--gps-latency", f"{args.gps_latency:g}"]
+    meta: dict[str, object] = {"case": args.case, "seed": seed, "stop_s": args.stop, "turbulence": args.turbulence,
+                               "command": command}
+    start = time.monotonic()
+    try:
+        with (out / "cosim.log").open("w", encoding="utf-8") as log:
+            meta["exit_code"] = subprocess.run(command, cwd=out, stdout=log, stderr=subprocess.STDOUT,
+                                               timeout=args.timeout_s, check=False).returncode
+    except subprocess.TimeoutExpired:
+        meta["exit_code"] = "timeout"
+    meta["wall_s"] = round(time.monotonic() - start, 1)
+
+    results = out / "results"
+    if (results / "nav_estimate.csv").is_file() and (results / "f16_truth.csv").is_file():
+        compare = [sys.executable, str(COMPARE), "--truth", str(results / "f16_truth.csv"),
+                   "--estimate", str(results / "nav_estimate.csv"), "--json", str(out / "nav_compare.json"),
+                   "--errors-csv", str(out / "nav_errors.csv")]
+        with (out / "nav_compare.txt").open("w", encoding="utf-8") as log:
+            meta["compare_exit_code"] = subprocess.run(compare, stdout=log, stderr=subprocess.STDOUT,
+                                                       check=False).returncode
+    else:
+        meta["compare_exit_code"] = None
+    (out / "run.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    ok = meta["exit_code"] == 0 and meta["compare_exit_code"] == 0
+    print(f"case {args.case} seed {seed}: {'ok' if ok else 'FAILED'} (cosim {meta['exit_code']}, compare "
+          f"{meta['compare_exit_code']}, {meta['wall_s']} s)", flush=True)
+    return ok
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--bin", type=Path, required=True, help="the directory holding f16_trim_cosim")
+    parser.add_argument("--case", choices=list(CASES), default="11", help="NESC check-case (default 11)")
+    parser.add_argument("--seeds", type=parse_seeds, default=parse_seeds("1-20"), help="e.g. 1-20 or 1,3,5-8")
+    parser.add_argument("--stop", type=float, help="simulated seconds per run (default: the case's window, 200)")
+    parser.add_argument("--turbulence", type=float, default=8.0,
+                        help="MIL-F-8785C W20 [m/s], 0 for calm air (default 8, as step 7's batch)")
+    parser.add_argument("--gps-latency", type=float, help="receiver latency [s], passed to the host")
+    parser.add_argument("--timeout-s", type=float, help="per run (default max(600, 3 x stop + 300))")
+    parser.add_argument("--out", type=Path, required=True, help="output directory (its seed directories must not exist)")
+    args = parser.parse_args()
+    args.stop = args.stop if args.stop is not None else CASES[args.case]
+    if not (args.stop > 0.0 and args.turbulence >= 0.0):
+        parser.error("--stop must be positive and --turbulence not negative")
+    args.timeout_s = args.timeout_s or max(600.0, 3.0 * args.stop + 300.0)
+
+    host = host_path(args.bin)
+    args.out.mkdir(parents=True, exist_ok=True)
+    print(f"case {args.case}: {len(args.seeds)} seeds, {args.stop:g} s, W20 {args.turbulence:g} m/s, "
+          f"host {host}", flush=True)
+    results = [fly(host, args, seed, args.out / f"case{args.case}-seed{seed}") for seed in args.seeds]
+
+    title = (f"gnc.fmu Monte Carlo: case {args.case}, {len(args.seeds)} seeds, {args.stop:g} s, "
+             f"W20 {args.turbulence:g} m/s")
+    aggregate = subprocess.run([sys.executable, str(AGGREGATE), str(args.out), "--title", title,
+                                "--markdown", str(args.out / "summary.md"), "--csv", str(args.out / "summary.csv"),
+                                "--anees-csv", str(args.out / "anees.csv")], check=False)
+    if (args.out / "summary.md").is_file():
+        sys.stdout.write((args.out / "summary.md").read_text(encoding="utf-8"))
+    return 0 if all(results) and aggregate.returncode == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

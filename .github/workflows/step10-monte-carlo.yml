@@ -1,0 +1,299 @@
+name: Step 10 Monte Carlo (gnc.fmu over seeds)
+
+# Sensor fusion step 10's seeded Monte Carlo batch: the flight computer as an
+# FMU (hemerion_gnc_fmu.fmu, f16_trim_cosim --gnc) flown over many seeds of a
+# NESC check-case, with turbulence, and judged as an ensemble -- the ANEES of
+# position, velocity and attitude against its chi-square band, the pooled NIS
+# per measurement, and the errors in metres over the seeds.
+#
+# gnc.fmu runs in lockstep, so the runs are unpaced (--rtf 0) and a seed's
+# result is a function of the seed alone: about 0.4 s of wall time per
+# simulated second on a runner, so 10 seeds of case 11's 200 s window take
+# about 15 min. Cases 11 (baseline) and 12 (degraded mode: no GNSS fix,
+# barometer below its rated floor); 13.x fly f16_autopilot_cosim, which does
+# not take --gnc yet.
+#
+# Seed convention (step7-log-batch.yml's): seed N is the host's --seed N and,
+# with turbulence, --turbulence-seed N, so the same seed in both batches is the
+# same flight. The rates and the step are fixed, not inputs: IMU 100 Hz, GNSS
+# 10 Hz, --step 0.01.
+#
+# The plant FMU comes from the Aetherion build pinned in
+# cmake/aetherion_plant_version.cmake. This workflow does not build it: it
+# restores the cache entry integration.yml saves (same key: runner OS, pinned
+# commit, AETHERION_RECIPE), which every push to main refreshes. A branch that
+# moves the pin can dispatch this once its own integration run has passed.
+#
+# Each job flies its seeds one after another with
+# scripts/run_navigation_batch.py (the GPS FMU's UDP port is fixed, so runs on
+# one host do not overlap) and uploads them whatever the outcome; the last job
+# reads them all into one table per case
+# (scripts/aggregate_navigation_batch.py): job summary and artifacts.
+#
+#   gh workflow run step10-monte-carlo.yml --ref <branch> \
+#     -f cases=11,12 -f seeds=1-50 -f turbulence=8 -f seeds_per_job=10
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "NESC check-cases, comma-separated: 11, 12"
+        type: string
+        default: "11,12"
+      seeds:
+        description: "Seeds: a range and/or a list, e.g. 1-50 or 1,3,5-8 (positive; at most 500 per case)"
+        type: string
+        default: "1-50"
+      duration_s:
+        description: "Simulated seconds per run (1 to 1800). Blank: each case's window (200 s)"
+        type: string
+        default: ""
+      turbulence:
+        description: "MIL-F-8785C W20 [m/s] (--turbulence), 0 for calm air; 8 as step 7's batch"
+        type: string
+        default: "8"
+      seeds_per_job:
+        description: "Seeds flown one after another in one job (1 to 50)"
+        type: string
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      cases: ${{ steps.inputs.outputs.cases }}
+      matrix: ${{ steps.inputs.outputs.matrix }}
+      turbulence: ${{ steps.inputs.outputs.turbulence }}
+      commit: ${{ steps.pin.outputs.commit }}
+      version: ${{ steps.pin.outputs.version }}
+      cache_key: ${{ steps.pin.outputs.cache_key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: hemerion
+
+      - name: Check the inputs and split the seeds into jobs
+        id: inputs
+        env:
+          # The fallbacks are the dispatch defaults, for a run with no inputs (any other trigger).
+          IN_CASES: ${{ inputs.cases || '11,12' }}
+          IN_SEEDS: ${{ inputs.seeds || '1-50' }}
+          IN_DURATION: ${{ inputs.duration_s }}
+          IN_TURBULENCE: ${{ inputs.turbulence || '8' }}
+          IN_PER_JOB: ${{ inputs.seeds_per_job || '10' }}
+        run: |
+          python3 - <<'EOF'
+          import argparse, json, math, os, sys
+
+          sys.path.insert(0, "hemerion/scripts")
+          from run_navigation_batch import CASES, parse_seeds  # the runner's own cases and seed syntax
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          cases = [item for item in os.environ["IN_CASES"].replace(" ", "").split(",") if item]
+          if not cases or any(case not in CASES for case in cases) or len(set(cases)) != len(cases):
+              fail(f"cases: {os.environ['IN_CASES']!r}; give distinct cases from {', '.join(CASES)}")
+          try:
+              seeds = parse_seeds(os.environ["IN_SEEDS"])
+          except argparse.ArgumentTypeError as error:
+              fail(f"seeds: {error}")
+          if len(seeds) > 500:
+              fail("seeds: at most 500 per case")
+          try:
+              duration = float(os.environ["IN_DURATION"]) if os.environ["IN_DURATION"].strip() else None
+              turbulence = float(os.environ["IN_TURBULENCE"])
+              per_job = int(os.environ["IN_PER_JOB"])
+          except ValueError as error:
+              fail(f"inputs: {error}")
+          if duration is not None and not (math.isfinite(duration) and 1.0 <= duration <= 1800.0):
+              fail("duration_s must lie in [1, 1800], or be blank for each case's window")
+          if not (math.isfinite(turbulence) and 0.0 <= turbulence <= 30.0):
+              fail("turbulence must lie in [0, 30] m/s")
+          if not 1 <= per_job <= 50:
+              fail("seeds_per_job must lie in [1, 50]")
+          chunks = [seeds[i:i + per_job] for i in range(0, len(seeds), per_job)]
+          matrix = [{"case": case, "seeds": ",".join(map(str, chunk)), "first": chunk[0], "last": chunk[-1],
+                     "duration_s": f"{duration or CASES[case]:g}"} for case in cases for chunk in chunks]
+          if len(matrix) > 256:
+              fail(f"{len(matrix)} jobs; raise seeds_per_job (a matrix takes at most 256)")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"cases={json.dumps(cases)}\n")
+              out.write(f"matrix={json.dumps({'include': matrix})}\n")
+              out.write(f"turbulence={turbulence:g}\n")
+          print(f"{len(cases)} case(s) x {len(seeds)} seeds in {len(matrix)} jobs, W20 {turbulence:g} m/s")
+          EOF
+
+      - name: Read the Aetherion pin and integration.yml's cache key
+        id: pin
+        run: |
+          f=hemerion/cmake/aetherion_plant_version.cmake
+          commit=$(sed -n 's/^set(HEMERION_AETHERION_PIN_COMMIT \([0-9a-f]\{40\}\))$/\1/p' "$f")
+          version=$(sed -n 's/^set(HEMERION_AETHERION_PIN_VERSION \([0-9.]*\))$/\1/p' "$f")
+          recipe=$(sed -n 's/^ *AETHERION_RECIPE: *\([0-9][0-9]*\) *$/\1/p' hemerion/.github/workflows/integration.yml | head -n 1)
+          if [ -z "$commit" ] || [ -z "$version" ] || [ -z "$recipe" ]; then
+            echo "::error::cannot read the pin ($f) or AETHERION_RECIPE (integration.yml)"
+            exit 1
+          fi
+          {
+            echo "commit=$commit"
+            echo "version=$version"
+            echo "cache_key=aetherion-${RUNNER_OS}-${commit}-recipe-${recipe}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Aetherion pin: $version at $commit, recipe $recipe"
+
+  fly:
+    name: case ${{ matrix.case }} seeds ${{ matrix.first }}-${{ matrix.last }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    # 50 seeds x 200 s at about 0.4 s per simulated second is about 70 min; each run is capped by the runner at
+    # max(600 s, 3 x duration + 300 s).
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      CASE: ${{ matrix.case }}
+      SEEDS: ${{ matrix.seeds }}
+      DURATION_S: ${{ matrix.duration_s }}
+      TURBULENCE: ${{ needs.plan.outputs.turbulence }}
+      PIN_COMMIT: ${{ needs.plan.outputs.commit }}
+      OUT: mc-case${{ matrix.case }}-seeds${{ matrix.first }}-${{ matrix.last }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: hemerion
+          submodules: recursive
+
+      - name: Install system deps
+        run: |
+          hemerion/.github/scripts/apt-install.sh g++-14 ninja-build unzip libtbb-dev python3-numpy
+
+      - name: Restore the pinned Aetherion build (saved by integration.yml)
+        uses: actions/cache/restore@v6
+        with:
+          path: aetherion-install
+          key: ${{ needs.plan.outputs.cache_key }}
+          fail-on-cache-miss: true
+
+      - name: Configure Hemerion examples
+        working-directory: hemerion
+        env:
+          AETHERION_ROOT: ${{ github.workspace }}/aetherion-install
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          cat ../aetherion-install/BUILDINFO.txt
+          cmake --preset=examples-native 2>&1 | tee configure.log
+          grep -q "f16_trim_ecos: Aetherion build is the pinned $PIN_COMMIT" configure.log
+
+      - name: Build the host and gnc.fmu
+        working-directory: hemerion
+        run: cmake --build build/examples-native --target f16_trim_cosim hemerion_gnc_fmu_fmi2
+
+      - name: Fly the seeds
+        run: |
+          python3 hemerion/scripts/run_navigation_batch.py \
+            --bin hemerion/build/examples-native/examples/f16_trim_ecos \
+            --case "$CASE" --seeds "$SEEDS" --stop "$DURATION_S" --turbulence "$TURBULENCE" \
+            --out "$OUT"
+
+      - name: Record the commits
+        if: always()
+        run: |
+          mkdir -p "$OUT"
+          {
+            echo "hemerion_commit=$GITHUB_SHA"
+            echo "hemerion_ref=$GITHUB_REF"
+            echo "aetherion_commit=$PIN_COMMIT"
+            echo "case=$CASE"
+            echo "seeds=$SEEDS"
+          } > "$OUT/commits.txt"
+          cp aetherion-install/BUILDINFO.txt "$OUT/aetherion-BUILDINFO.txt" 2>/dev/null || true
+
+      # The sensor logs are left out: at 200 s they are most of the volume, and any seed can be flown again
+      # bit for bit. The estimate, the truth and the comparison are kept.
+      - name: Upload the runs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: step10-mc-case${{ matrix.case }}-seeds${{ matrix.first }}-${{ matrix.last }}
+          path: |
+            ${{ env.OUT }}/commits.txt
+            ${{ env.OUT }}/aetherion-BUILDINFO.txt
+            ${{ env.OUT }}/summary.*
+            ${{ env.OUT }}/*/run.json
+            ${{ env.OUT }}/*/cosim.log
+            ${{ env.OUT }}/*/nav_compare.*
+            ${{ env.OUT }}/*/nav_errors.csv
+            ${{ env.OUT }}/*/results/nav_estimate.csv
+            ${{ env.OUT }}/*/results/nav_summary.txt
+            ${{ env.OUT }}/*/results/f16_truth.*
+          if-no-files-found: error
+
+  aggregate:
+    name: table per case over seeds
+    needs: [plan, fly]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: hemerion
+
+      - name: Install numpy
+        run: hemerion/.github/scripts/apt-install.sh python3-numpy
+
+      - name: Download every run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: step10-mc-case*
+          path: step10-runs
+          merge-multiple: false
+
+      # The aggregation finds runs by their run.json at any depth, so a lone artifact extracted flat is read too.
+      - name: Aggregate per case
+        env:
+          CASE_LIST: ${{ needs.plan.outputs.cases }}
+          TITLE_TAIL: >-
+            W20 ${{ needs.plan.outputs.turbulence }} m/s, gnc.fmu, Aetherion ${{ needs.plan.outputs.version }}
+            (${{ needs.plan.outputs.commit }}), Linux
+        run: |
+          mkdir -p step10-summary
+          status=0
+          for c in $(python3 -c "import json, os; print(' '.join(json.loads(os.environ['CASE_LIST'])))"); do
+            mapfile -t runs < <(find step10-runs -type f -name run.json -path "*case$c-seed*" -printf '%h\n' | sort)
+            if [ "${#runs[@]}" -eq 0 ]; then
+              echo "::error::case $c: no run was uploaded"
+              echo "## Step 10 Monte Carlo: case $c -- no run was uploaded" >> "$GITHUB_STEP_SUMMARY"
+              status=1
+              continue
+            fi
+            python3 hemerion/scripts/aggregate_navigation_batch.py "${runs[@]}" \
+              --title "Step 10 Monte Carlo: case $c, $TITLE_TAIL" \
+              --markdown "step10-summary/step10_case${c}_summary.md" \
+              --csv "step10-summary/step10_case${c}_runs.csv" \
+              --anees-csv "step10-summary/step10_case${c}_anees.csv" || status=1
+            cat "step10-summary/step10_case${c}_summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+          exit $status
+
+      - name: Upload the tables
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: step10-summary
+          path: step10-summary
+          if-no-files-found: error

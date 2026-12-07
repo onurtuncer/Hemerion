@@ -1009,11 +1009,30 @@ private:
   double last_time_s_ = -std::numeric_limits<double>::infinity();
 };
 
-/// The GNC FMU's counters, for the console.
+/// The GNC FMU's counters, for the console and, as key=value lines, in
+/// nav_summary.txt beside the estimate: the FMU keeps no per-update log, so
+/// this is where scripts/run_navigation_batch.py reads the NIS means from.
 void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path& nav_csv)
 {
   const auto count = [&sim](const char* name) { return sim.get_int_property(name)->get_value(); };
   const auto real = [&sim](const char* name) { return sim.get_real_property(name)->get_value(); };
+  const std::filesystem::path summary_path = nav_csv.parent_path() / "nav_summary.txt";
+  std::ofstream summary(summary_path);
+  if (!summary)
+  {
+    throw std::runtime_error("cannot open " + summary_path.string() + " for writing");
+  }
+  summary << std::setprecision(10);
+  for (const std::string name : { "imu_samples", "gnss_fixes", "baro_samples", "updates_applied", "updates_rejected",
+                                  "updates_too_old", "rewinds" })
+  {
+    summary << name << '=' << count(("gnc::" + name).c_str()) << '\n';
+  }
+  for (const std::string name : { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity",
+                                  "nis_mean_baro" })
+  {
+    summary << name << '=' << real(("gnc::" + name).c_str()) << '\n';
+  }
   std::cout << "[cosim] gnc: " << count("gnc::imu_samples") << " IMU samples, " << count("gnc::gnss_fixes")
             << " 3D fixes, " << count("gnc::baro_samples") << " baro conversions; " << count("gnc::updates_applied")
             << " updates applied, " << count("gnc::updates_rejected") << " refused, " << count("gnc::updates_too_old")
@@ -1021,7 +1040,8 @@ void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path&
             << " s)\n"
             << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
             << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro") << " (1)\n"
-            << "[cosim] gnc: estimate written to " << nav_csv.string() << "\n";
+            << "[cosim] gnc: estimate written to " << nav_csv.string() << ", counters to "
+            << summary_path.string() << "\n";
 }
 
 /// The gyro full scale in deg/s, as the GNC FMU's imu_range_dps parameter takes it.
