@@ -4,8 +4,12 @@
 > (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-07 from
 > Aetherion commit `eb787c2`, the merge of its PR #137, with CppADCodeGen 2.5.0 from vcpkg) plus the hand-written float32 square-root skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
-> gate. Not done: the target build (arm-none-eabi, Renode), delayed GNSS handling, alignment, fault logic, `gnc.fmu`,
-> `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md) steps 9 to 11.
+> gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
+> values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and
+> applies late measurements by rewind and replay (`gnc.navigation_filter`); `f16_flight_computer --nav-config` runs it in
+> the co-simulation loop. Not done: the target build (arm-none-eabi, Renode), alignment (the initial state is handed over
+> by the host), fault logic, `gnc.fmu`, `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md)
+> steps 9 to 11.
 
 ## Planned scope
 
@@ -84,6 +88,25 @@ the hash compiled in.
 The filter skeleton is hand-written: float32, fixed-size, no heap, ETL only, JSF++ rules; state propagation per IMU
 sample, covariance prediction possibly batched, sequential scalar updates. It will be the first consumer of
 `HEMERION_FLIGHT_SAFE_BEGIN/END`.
+
+## In the loop (step 10)
+
+`NavigationFilter<kHistory, kMeasurements, kApplied>` wraps the skeleton for real-time feeding:
+
+* **IMU** samples go in as they arrive, on the IMU's own time base. Each interval is propagated with the average of its
+  two bounding readings, as in Aetherion's replay harness.
+* **Measurements** go in by validity time: GNSS at its epoch time, the barometer at SENSORTIME. One that falls inside an
+  interval splits it (predict to it, apply, predict the rest); a GNSS fix applies position before velocity.
+* **Late measurements** -- a GNSS fix arrives after the receiver's latency and the transport -- restore the snapshot
+  kept before their validity time and re-run the intervals since. The result does not depend on arrival order; the test
+  checks it is bit-identical to on-time delivery. The window is `kHistory - 1` IMU intervals; anything older is refused
+  and counted, never applied out of order.
+* **Preprocessing** into the launch-centred inertial frame is double precision and heap-free: geodetic to ECEF, the
+  Earth rotation since t0, `w_e x r` for velocity, the NED covariance rotated into LCI, US1976 pressure altitude.
+  `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the right-invariant error coordinates.
+
+One snapshot is a whole `SquareRootFilter` (about 1.3 KB); the host flight computer keeps 256 (2.55 s at 100 Hz). The
+target's window and its cost are step 11's to measure.
 
 ## Dependencies once implemented
 

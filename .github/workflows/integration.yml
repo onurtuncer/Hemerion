@@ -9,6 +9,10 @@ name: Integration (sensor fusion)
 #
 # Fails on: a missing log header or sidecar key, a 3D fix without finite GNSS
 # velocity, a replay that does not exit 0, or any NaN/Inf in its output.
+# With --nav the flight computer also runs its own filter in the loop (sensor
+# fusion step 10) and the comparison with the truth is printed and uploaded;
+# it fails the gate only if the filter does not start or the comparison cannot
+# run.
 # scripts/run_integration_case.py does the checking; this file only builds.
 #
 # The logs, the replay summary and tables, and both repositories' commits are
@@ -53,7 +57,7 @@ jobs:
       - name: Install system deps
         run: |
           # libtbb-dev: Ecos links -ltbb on Linux (doc/rocket_gps_ecos_cosim.rst lists the same packages).
-          hemerion/.github/scripts/apt-install.sh g++-13 g++-14 ninja-build unzip libtbb-dev
+          hemerion/.github/scripts/apt-install.sh g++-13 g++-14 ninja-build unzip libtbb-dev python3-numpy
 
       # ── Aetherion at the pinned commit ──────────────────────────────────────
       # Cached by commit and AETHERION_RECIPE: bump the recipe number whenever
@@ -163,6 +167,7 @@ jobs:
           --ekfreplay aetherion-install/bin/EKFReplay
           --aetherion-header aetherion-install/include/Aetherion/Estimation/LogContract.h
           --aetherion-commit ${{ steps.pin.outputs.commit }}
+          --nav
           --out integration-case11
 
       - name: Record both commits

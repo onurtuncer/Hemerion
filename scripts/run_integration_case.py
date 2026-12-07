@@ -25,6 +25,13 @@ GNSS 10 Hz, 0.01 s communication step -- for 20 simulated seconds with seed
      must exit 0.
   5. Its summary, states and updates must be finite throughout.
 
+With --nav the flight computer also runs its own navigation filter in the
+loop (sensor fusion step 10), initialised from the host's sidecar, and
+examples/f16_trim_ecos/compare_navigation.py compares nav_estimate.csv with
+the truth into nav_compare.txt. That is reported, not judged: only a filter
+that does not start or a comparison that cannot run fails the case.
+--gps-latency passes a receiver latency through to the co-simulation.
+
 The gate runs with the defaults. --seed, --stop and --turbulence (with
 --turbulence-seed) fly the same case over other realisations, and --case
 flies another NESC check-case -- 12 through f16_trim_cosim, 13.1 to 13.4
@@ -317,6 +324,11 @@ def main() -> int:
     parser.add_argument("--clock-max-rms-s", type=float, default=CLOCK_MAX_RMS_S,
                         help=f"arrival-stamp clock: warn when the fit residual exceeds this rms [s] "
                              f"(default {CLOCK_MAX_RMS_S:g}; a warning, never a failure)")
+    parser.add_argument("--nav", action="store_true",
+                        help="also run the flight computer's navigation filter in the loop (sensor fusion step 10) "
+                             "and compare its estimate with the truth (compare_navigation.py; reported, not judged)")
+    parser.add_argument("--gps-latency", type=float,
+                        help="receiver latency [s], --gps-latency of the co-simulation (default: the host's, 0)")
     args = parser.parse_args()
     if args.seed <= 0:
         parser.error("--seed must be positive: 0 makes every sensor a fresh, unreproducible draw")
@@ -338,6 +350,9 @@ def main() -> int:
     args.bin = args.bin.resolve()
     args.autopilot_bin = (args.autopilot_bin or args.bin.parent / "f16_autopilot_ecos").resolve()
     host_dir = args.autopilot_bin if case["host"] == "f16_autopilot_cosim" else args.bin
+    if args.nav and case["host"] != "f16_trim_cosim":
+        # Only f16_trim_cosim hands the initial state over (append_initial_state); without it the filter cannot start.
+        parser.error("--nav needs a case flown by f16_trim_cosim (11 or 12)")
     args.ekfreplay = args.ekfreplay.resolve()
     if args.aetherion_header:
         args.aetherion_header = args.aetherion_header.resolve()
@@ -372,6 +387,9 @@ def main() -> int:
         "--fix-period", str(case["gps_period_s"]),
         "--max-wall-s", str(int(args.timeout_s)),
     ]
+    if args.nav:
+        flight_computer += ["--nav-config", str(out / "f16_truth.config"), "--nav-csv", str(out / "nav_estimate.csv"),
+                            "--nav-updates-csv", str(out / "nav_updates.csv")]
     cosim = [
         str(host_dir / f"{case['host']}{EXE}"),
         "--case", case["case"],
@@ -383,6 +401,8 @@ def main() -> int:
         "--rtf", str(case["rtf"]),
         "--csv", str(out / "f16_truth.csv"),
     ]
+    if args.gps_latency is not None:
+        cosim += ["--gps-latency", str(args.gps_latency)]
     if case["turbulence_w20_mps"] > 0.0:
         cosim += ["--turbulence", str(case["turbulence_w20_mps"]), "--turbulence-seed", str(case["turbulence_seed"])]
     manifest["commands"]["flight_computer"] = flight_computer
@@ -462,11 +482,26 @@ def main() -> int:
     bring_up = assess_bring_up(out / "f16_truth.config")
     manifest.update(bring_up)
 
+    # 8. The flight computer's own filter against the truth (--nav): reported, not judged, until step 10's case
+    # judging exists; only a comparison that cannot run is a failure.
+    if args.nav:
+        compare = [sys.executable, str(REPO / "examples" / "f16_trim_ecos" / "compare_navigation.py"), "--truth",
+                   str(out / "f16_truth.csv"), "--estimate", str(out / "nav_estimate.csv"), "--updates",
+                   str(out / "nav_updates.csv")]
+        manifest["commands"]["compare_navigation"] = compare
+        compared = run(compare, out / "nav_compare.txt", 300, out)
+        manifest["checks"]["compare_navigation_exit"] = compared.returncode
+        if compared.returncode != 0:
+            failures.append(f"compare_navigation.py exited {compared.returncode} (nav_compare.txt)")
+
     manifest["passed"] = not failures
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     if summary.exists():
         print(summary.read_text(encoding="utf-8", errors="replace").rstrip())
+    if args.nav and (out / "nav_compare.txt").exists():
+        print("flight computer's navigation filter against the truth (examples/f16_trim_ecos/compare_navigation.py):")
+        print((out / "nav_compare.txt").read_text(encoding="utf-8", errors="replace").rstrip())
     if clock["clock_fit"]:
         print("arrival stamps against simulation time (scripts/fit_arrival_clock.py):")
         print(fit_arrival_clock.table(clock["clock_fit"]))

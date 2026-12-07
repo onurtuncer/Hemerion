@@ -192,6 +192,58 @@ etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootF
   return out;
 }
 
+etl::array<double, kErrorDim> physicalVariance(const SquareRootFilter::State& x, const double* PUpper)
+{
+  constexpr std::size_t n = kErrorDim;
+  constexpr std::size_t iPhi = HEMERION_EKF_BLOCK_NAV_CORE_OFFSET + HEMERION_EKF_ERROR_ATTITUDE;
+  constexpr std::size_t iNu = HEMERION_EKF_BLOCK_NAV_CORE_OFFSET + HEMERION_EKF_ERROR_VELOCITY;
+  constexpr std::size_t iRho = HEMERION_EKF_BLOCK_NAV_CORE_OFFSET + HEMERION_EKF_ERROR_POSITION;
+
+  etl::array<double, n * n> P{};
+  std::size_t k = 0;
+  for (std::size_t i = 0; i < n; ++i)
+    for (std::size_t j = i; j < n; ++j, ++k)
+    {
+      P[i * n + j] = PUpper[k];
+      P[j * n + i] = PUpper[k];
+    }
+
+  // J^-1 = I with J^-1[nu, phi] = -[v]x and J^-1[rho, phi] = -[p]x: dv = nu - [v]x phi, dp = rho - [p]x phi.
+  const Vec3 v{ static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 0]),
+                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 1]),
+                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 2]) };
+  const Vec3 p{ static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 0]),
+                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 1]),
+                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 2]) };
+  etl::array<double, n * n> K{};
+  for (std::size_t i = 0; i < n; ++i)
+    K[i * n + i] = 1.0;
+  const Mat3 sv = skew(v);
+  const Mat3 sp = skew(p);
+  for (std::size_t r = 0; r < 3; ++r)
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+      K[(iNu + r) * n + iPhi + c] = -at(sv, r, c);
+      K[(iRho + r) * n + iPhi + c] = -at(sp, r, c);
+    }
+
+  etl::array<double, n> out{};
+  for (std::size_t i = 0; i < n; ++i)
+  {
+    double s = 0.0;
+    for (std::size_t a = 0; a < n; ++a)
+    {
+      const double kia = K[i * n + a];
+      if (kia == 0.0)
+        continue;
+      for (std::size_t b = 0; b < n; ++b)
+        s += kia * P[a * n + b] * K[i * n + b];
+    }
+    out[i] = s;
+  }
+  return out;
+}
+
 HEMERION_FLIGHT_SAFE_END;
 
 }  // namespace hemerion::gnc

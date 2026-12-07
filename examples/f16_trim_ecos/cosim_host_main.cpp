@@ -785,6 +785,46 @@ void write_run_config(const std::filesystem::path& csv_path, const Options& opti
       << log_contract::kRealtimeFactorKey << '=' << options.realtime_factor << "\n";
 }
 
+/// @brief Appends the plant's state at the start of the run to the sidecar.
+///
+/// Sensor fusion step 10 closes the loop before step 11 brings an alignment,
+/// so the flight computer's filter has to be told where it starts and how it
+/// is pointing: this is that hand-over, and it is labelled a stand-in in the
+/// contract header. Read off the initialised simulation -- the same values
+/// the truth log's first row carries -- at full precision, since the frame
+/// and the initial state are built from them.
+void append_initial_state(const std::filesystem::path& csv_path, ecos::simulation& sim)
+{
+  std::filesystem::path config_path = csv_path;
+  config_path.replace_extension(".config");
+  std::ofstream out(config_path, std::ios::app);
+  if (!out)
+  {
+    std::cerr << "warning: cannot append the initial state to " << config_path.string()
+              << "; the flight computer's navigation filter will not start\n";
+    return;
+  }
+  const auto value = [&sim](const char* name) {
+    auto* property = sim.get_real_property(name);
+    if (property == nullptr)
+    {
+      throw std::runtime_error(std::string("no such real variable: ") + name);
+    }
+    return property->get_value();
+  };
+  out << std::setprecision(std::numeric_limits<double>::max_digits10) << log_contract::kInitTimeKey << '=' << sim.time()
+      << "\n"
+      << log_contract::kInitLatKey << '=' << value("f16::out.lat_deg") << "\n"
+      << log_contract::kInitLonKey << '=' << value("f16::out.lon_deg") << "\n"
+      << log_contract::kInitAltKey << '=' << value("f16::out.alt_m") << "\n"
+      << log_contract::kInitVNorthKey << '=' << value("f16::out.v_north_m_s") << "\n"
+      << log_contract::kInitVEastKey << '=' << value("f16::out.v_east_m_s") << "\n"
+      << log_contract::kInitVDownKey << '=' << value("f16::out.v_down_m_s") << "\n"
+      << log_contract::kInitYawKey << '=' << value("f16::out.yaw_rad") << "\n"
+      << log_contract::kInitPitchKey << '=' << value("f16::out.pitch_rad") << "\n"
+      << log_contract::kInitRollKey << '=' << value("f16::out.roll_rad") << "\n";
+}
+
 /// @brief Truth log, written by the host rather than by Ecos' ``csv_writer``.
 ///
 /// ``csv_writer`` formats every real with a default-configured ostringstream:
@@ -1137,6 +1177,7 @@ int main(int argc, char** argv)
                                               "mag::b_z_ut" }),
                           {});
     write_run_config(options.csv_path, options);
+    append_initial_state(options.csv_path, *sim);
 
     auto* altitude = sim->get_real_property("f16::out.alt_m");
     auto* mach = sim->get_real_property("f16::out.mach");

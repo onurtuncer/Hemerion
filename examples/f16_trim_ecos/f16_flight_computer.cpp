@@ -90,6 +90,7 @@
 #include "Hemerion/imu/fmu/imu_noise_model.h"  // ImuNoiseConfig: the simulated part's register sensitivity
 #include "Hemerion/imu/imu_conversion.h"
 #include "Hemerion/imu/imu_spi_driver.h"
+#include "f16_navigation.hpp"
 #include "log_contract.hpp"
 #include "pacing.hpp"
 #include "udpReceiver.hpp"
@@ -118,6 +119,8 @@
 namespace
 {
 
+using hemerion::examples::f16_trim_ecos::FlightNavigation;
+using hemerion::examples::f16_trim_ecos::NavigationNoise;
 using hemerion::examples::f16_trim_ecos::UdpReceiver;
 using hemerion::sensors::baro::BaroSample;
 using hemerion::sensors::baro::bmp390::bmp390_odr_period_us;
@@ -162,6 +165,11 @@ struct Options
   std::filesystem::path imu_csv_path = "results/imu_samples.csv";
   std::filesystem::path baro_csv_path = "results/baro_samples.csv";
   std::filesystem::path mag_csv_path = "results/mag_samples.csv";
+  // Navigation (sensor fusion step 10): off unless the run's .config sidecar is named, since the filter starts from
+  // the initial state the host appends there.
+  std::filesystem::path nav_config_path;
+  std::filesystem::path nav_csv_path = "results/nav_estimate.csv";
+  std::filesystem::path nav_updates_csv_path = "results/nav_updates.csv";
   // Must match the host's --imu-range; see where imu_scale is taken below.
   hemerion::sensors::imu::ImuRange imu_range = hemerion::sensors::imu::ImuRange::k2000DpsPm40G;
   double fix_period_s = 0.1;   // co-sim communication step; maps fix index -> sim time for the CSV
@@ -180,6 +188,8 @@ void print_usage()
                "                           [--imu-wait-s <s>] [--csv <file>] [--imu-csv <file>]\n"
                "                           [--baro-csv <file>] [--mag-csv <file>]\n"
                "                           [--fix-period <s>]\n"
+               "                           [--nav-config <truth .config> [--nav-csv <file>] [--nav-updates-csv "
+               "<file>]]\n"
                "                           [--print-every <n>] [--imu-print-every <n>] [--baro-print-every <n>]\n"
                "                           [--mag-print-every <n>]\n"
                "                           [--quiet-ms <ms>] [--max-wall-s <s>]\n"
@@ -193,7 +203,11 @@ void print_usage()
                "               hemerion_mmc5983ma_i2c; must match HEMERION_MMC5983MA_FMU_I2C_BUS)\n"
                "  --imu-range  IMU full scale in deg/s: 250, 500 or 2000 (default 2000). Must match the\n"
                "               host's --imu-range; sensitivity is not on the wire\n"
-               "  --imu-wait-s how long to wait for those buses to appear, so either process may start first\n";
+               "  --imu-wait-s how long to wait for those buses to appear, so either process may start first\n"
+               "  --nav-config run the navigation filter, initialised from the sidecar f16_trim_cosim writes\n"
+               "               beside its truth log (e.g. results/f16_truth.config); logs the estimate to\n"
+               "               --nav-csv (default results/nav_estimate.csv) and every update to\n"
+               "               --nav-updates-csv (default results/nav_updates.csv)\n";
 }
 
 // The options that take a value, paired with what to do with it. A table rather than a chain
@@ -206,7 +220,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 17> kValueOptions = { {
+constexpr std::array<ValueOption, 20> kValueOptions = { {
     { "--port", [](Options& o, const char* v) { o.gps_port = static_cast<std::uint16_t>(std::stoi(v)); } },
     { "--imu-bus", [](Options& o, const char* v) { o.imu_bus = v; } },
     { "--baro-bus", [](Options& o, const char* v) { o.baro_bus = v; } },
@@ -217,6 +231,9 @@ constexpr std::array<ValueOption, 17> kValueOptions = { {
     { "--baro-csv", [](Options& o, const char* v) { o.baro_csv_path = v; } },
     { "--mag-csv", [](Options& o, const char* v) { o.mag_csv_path = v; } },
     { "--fix-period", [](Options& o, const char* v) { o.fix_period_s = std::stod(v); } },
+    { "--nav-config", [](Options& o, const char* v) { o.nav_config_path = v; } },
+    { "--nav-csv", [](Options& o, const char* v) { o.nav_csv_path = v; } },
+    { "--nav-updates-csv", [](Options& o, const char* v) { o.nav_updates_csv_path = v; } },
     { "--imu-range",
       [](Options& o, const char* v) {
         if (!hemerion::sensors::imu::imu_range_from_name(v, o.imu_range))
@@ -698,6 +715,24 @@ int main(int argc, char** argv)
     }
   }
 
+  // The navigation filter starts here, after the magnetometer's bring-up: that bring-up only completes once the
+  // co-simulation is stepping, and the host appends the initial state to its sidecar before the first step -- so
+  // the file read now is this run's, not a previous one's.
+  FlightNavigation navigation;
+  if (!options.nav_config_path.empty())
+  {
+    std::string nav_error;
+    if (!navigation.start(
+            options.nav_config_path, options.nav_csv_path, options.nav_updates_csv_path, NavigationNoise{}, nav_error))
+    {
+      std::cerr << "error: navigation filter not started: " << nav_error << " (" << options.nav_config_path.string()
+                << ")\n";
+      return EXIT_FAILURE;
+    }
+    std::cout << "[fc] navigation filter started from " << options.nav_config_path.string()
+              << " (initial state handed over by the host: a stand-in for alignment)\n";
+  }
+
   GpsDriver gps_driver(GpsProtocol::kUbx);
   // On real hardware the IMU driver knows the full-scale range because it
   // programmed the part's register itself. Here the part is an FMU the
@@ -811,6 +846,22 @@ int main(int argc, char** argv)
                   << fix.ground_speed_mps << ',' << fix.course_deg << ',' << fix.horizontal_accuracy_m << ','
                   << fix.vertical_accuracy_m << ',' << static_cast<unsigned>(fix.num_satellites) << ','
                   << static_cast<unsigned>(fix.fix_type);
+          if (fix.fix_type == GpsFixType::kFix3D)
+          {
+            // Arrives late by the receiver's latency and the transport; the filter rewinds for it.
+            FlightNavigation::Fix nav_fix;
+            nav_fix.latitude_deg = fix.latitude_deg;
+            nav_fix.longitude_deg = fix.longitude_deg;
+            nav_fix.altitude_m = fix.altitude_m;
+            nav_fix.horizontal_accuracy_m = fix.horizontal_accuracy_m;
+            nav_fix.vertical_accuracy_m = fix.vertical_accuracy_m;
+            nav_fix.velocity_valid = fix.ned_velocity_valid;
+            nav_fix.vel_north_mps = fix.vel_north_mps;
+            nav_fix.vel_east_mps = fix.vel_east_mps;
+            nav_fix.vel_down_mps = fix.vel_down_mps;
+            nav_fix.speed_accuracy_mps = fix.speed_accuracy_mps;
+            navigation.gnss(nominal_time_s, nav_fix);
+          }
           if (fix.ned_velocity_valid)
           {
             gps_csv << ',' << fix.vel_north_mps << ',' << fix.vel_east_mps << ',' << fix.vel_down_mps << ','
@@ -897,6 +948,9 @@ int main(int argc, char** argv)
         {
           print_imu_sample(imu_sample_count, part_time_s, sample);
         }
+        const std::array<float, 3> gyro = { sample.gyro_x, sample.gyro_y, sample.gyro_z };
+        const std::array<float, 3> accel = { sample.accel_x, sample.accel_y, sample.accel_z };
+        navigation.imu(part_time_s, gyro.data(), accel.data());
       }
     }
   };
@@ -938,6 +992,7 @@ int main(int argc, char** argv)
       min_temperature_c = std::min(min_temperature_c, static_cast<double>(sample.temperature_c));
       baro_csv << baro_sample_count << ',' << part_time_s << ',' << arrival_s() << ',' << sample.pressure_pa << ','
                << sample.temperature_c << '\n';
+      navigation.baro(part_time_s, static_cast<double>(sample.pressure_pa));
       if (baro_sample_count == 1 || baro_sample_count % options.baro_print_every == 0)
       {
         std::printf("[fc] baro %5ld  t=%7.1f s  p=%9.1f Pa  T=%6.2f C\n",
@@ -1100,6 +1155,7 @@ int main(int argc, char** argv)
   {
     std::cout << "[fc] no position summary: the receiver never reported a usable fix\n";
   }
+  navigation.print_summary();
   std::cout << "[fc] max |specific force| " << max_specific_force_mps2 << " m/s2, max |body rate| "
             << max_body_rate_rad_s << " rad/s\n"
             << "[fc] fixes written to " << options.gps_csv_path.string() << ", IMU samples to "

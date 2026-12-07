@@ -22,7 +22,8 @@ Already built and verified here, so nobody repeats it:
 
 Not built:
 
-- `modules/gnc` and `apps/gnc_flight` are READMEs only. No estimator exists.
+- `apps/gnc_flight` is a README only. `modules/gnc` holds the flight filter
+  (step 9) and runs in the host flight computer's loop (step 10).
 - `sim/fmi` is a `package.xml`. The working master is Ecos, in `examples/`.
 
 ## Decided (2026-10-08)
@@ -631,10 +632,45 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 
 ### Step 10 — Close the loop
 
-- [ ] Run the filter inside `f16_flight_computer`, fed by the drivers it
-      already runs. Delayed-measurement handling for GNSS from the arrival
-      stamps; exercise it with `--gps-latency`.
-- [ ] Log the estimate and covariance beside the sensor logs.
+- [x] Run the filter inside `f16_flight_computer`, fed by the drivers it
+      already runs (2026-12-07, `--nav-config <truth .config>`). The flight
+      side of the measurement preprocessing is in `modules/gnc`
+      (`geodesy.h`, `lci_frame.h`: LCI frame, GNSS position and velocity
+      with their covariances, pressure altitude, initial state, P0 from
+      physical sigmas), fixed-size and heap-free, and `gnc.conversions` holds
+      it to values printed by Aetherion `eb787c2` (frame, GNSS, NED->LCI to
+      1e-14, pressure altitude to 1e-8 m, P0 to float32 rounding).
+      **Delayed measurements: rewind and replay** (`navigation_filter.h`).
+      Measurements go in by validity time -- GNSS at its epoch time, the
+      barometer at SENSORTIME unwrapped against the IMU -- and one that
+      arrives after the filter has passed it restores the snapshot before it
+      and re-runs the IMU intervals since, so the estimate is the in-order
+      one whatever the arrival order (`gnc.navigation_filter`: bit-identical
+      to on-time delivery). Ordering is the replay harness's: trapezoidal IMU
+      intervals, a measurement splits its interval, position before velocity.
+      Window 256 IMU samples (2.55 s at 100 Hz); older measurements are
+      refused and counted. Arrival stamps are not used to time anything:
+      they measure the delay (`nav_updates.csv`, `applied_at_s - t_s`).
+      **Initial state: handed over by the host** (`init_*` sidecar keys,
+      `append_initial_state` in `cosim_host_main.cpp`), a stand-in until
+      step 11's alignment; heading never comes from GNSS course.
+      `scripts/run_integration_case.py --nav` runs it and the comparison.
+      Case 11, seed 11, 20 s, Windows (host could not hold `--rtf 1`, 9.9 s
+      behind at the end): position 0.64 m rms, velocity 0.11 m/s rms, attitude
+      0.62 deg rms; z rms 1.07 for both, every sample inside 3 sigma; NIS
+      2.70 / 2.86 / 0.12 (GNSS position, velocity, baro), the baro's matching
+      the replay's 0.13 on the same logs. 26 fixes arrived more than 2.55 s
+      late and were refused: a Windows pacing artifact, to be rechecked on
+      Linux. With `--gps-latency 0.3` every fix was applied by rewind, z rms
+      0.98 / 0.88.
+- [x] Log the estimate and covariance beside the sensor logs:
+      `nav_estimate.csv` (state and physical-coordinate sigmas after each IMU
+      sample, as they stood then) and `nav_updates.csv` (validity time,
+      application time, NIS, intervals replayed); headers in
+      `examples/common/log_contract.hpp`.
+      `examples/f16_trim_ecos/compare_navigation.py` maps the truth into LCI
+      (checked against Aetherion's `truthToState` to 1e-15) and reports errors
+      in metres and in sigmas.
 - [ ] `gnc.fmu` through `generateFMU()`, wired into the Ecos examples.
 - [ ] Seeded Monte Carlo batch over the hosts (`--seed`). Cost to plan for:
       the autopilot cases run unpaced at about 27 minutes per 240 s case.

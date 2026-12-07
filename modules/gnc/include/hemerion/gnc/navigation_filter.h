@@ -127,12 +127,22 @@ public:
 
   [[nodiscard]] bool initialised() const { return !nodes_.empty(); }
 
-  /// Propagate to the sample's time, applying every buffered measurement that falls in the interval.
+  /// Propagate to the sample's time, applying every buffered measurement that falls in the interval. A sample stamped
+  /// exactly at the initial time is not a step: it becomes the reading the first interval averages with.
   void addImu(const ImuReading& reading)
   {
     if (nodes_.empty())
       return;
     const Node& last = nodes_.back();
+    if (nodes_.size() == 1 && !last.hasReading && reading.t_s == last.t_s)
+    {
+      // A sample stamped at the initial time: it bounds the first interval, as in the replay, where the filter
+      // starts at the first IMU sample.
+      nodes_.back().reading = reading;
+      nodes_.back().hasReading = true;
+      ++counters_.imuSamples;
+      return;
+    }
     if (!(reading.t_s > last.t_s))
     {
       ++counters_.imuOutOfOrder;

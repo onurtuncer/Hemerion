@@ -219,6 +219,9 @@ void testWindowAndRefusals()
   check(nav.addBarometer(0.1, 70000.0, 1.0F) == FusionStatus::kNotStarted, "not started");
   check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise");
   check(nav.addBarometer(0.0, 70000.0, 1.0F) == FusionStatus::kTooOld, "at the initial time: too old");
+  // A sample at the initial time is adopted as the first interval's left reading, not skipped as out of order.
+  nav.addImu(imuAt(0));
+  check(nav.counters().imuSamples == 1 && nav.counters().imuOutOfOrder == 0, "sample at t0 adopted");
   for (std::size_t k = 1; k <= 20; ++k)
     nav.addImu(imuAt(k));
   // Snapshots now hold t = 0.13 .. 0.20.

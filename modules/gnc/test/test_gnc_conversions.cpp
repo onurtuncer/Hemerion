@@ -218,6 +218,17 @@ void testInitialState()
   // The state went through float32, so entries built from v and p carry its rounding: relative 1e-6.
   for (std::size_t k = 0; k < kCovarianceUpperDim; ++k)
     near(P0[k], want[k], 1e-6 * std::fmax(1e-3, std::fabs(want[k])), "P0 upper", k);
+
+  // And back: the physical variances are the sigmas P0 was built from.
+  const InitialSigma sigma;
+  const auto physical = physicalVariance(x, P0.data());
+  const std::array<double, 6> blocks = { sigma.attitude_rad,   sigma.velocity_m_s,   sigma.position_m,
+                                         sigma.gyroBias_rad_s, sigma.accelBias_m_s2, sigma.baroBias_m };
+  for (std::size_t i = 0; i < kErrorDim; ++i)
+  {
+    const double s = blocks[i / 3];
+    close(physical[i], s * s, 1e-9, "physical variance", i);
+  }
 }
 
 }  // namespace

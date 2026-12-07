@@ -135,4 +135,9 @@ struct InitialSigma
 [[nodiscard]] etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootFilter::State& x,
                                                                              const InitialSigma& sigma);
 
+/// The other direction, for the log: the diagonal of the covariance in physical coordinates (world-frame attitude
+/// error, velocity and position errors, then the bias blocks), P_phys = J^-1 P J^-T, from the filter's upper triangle
+/// at state x. Its square roots are what a truth error is compared against.
+[[nodiscard]] etl::array<double, kErrorDim> physicalVariance(const SquareRootFilter::State& x, const double* PUpper);
+
 }  // namespace hemerion::gnc

@@ -116,6 +116,31 @@ at t = 0 and a seeded run's sensor logs depend on the seed alone, not on when `f
 `[cosim] bring-up: ... ready at t = 0` and appends `bring_up_*` keys to the sidecar; a part that was not ready
 is flagged there. `--bring-up-timeout 0` restores the old behaviour.
 
+## Navigation: the filter in the loop
+
+`f16_flight_computer --nav-config results/f16_truth.config` also runs the flight navigation filter
+(`modules/gnc`, sensor fusion step 10) on the samples its drivers decode, and logs the estimate after every IMU
+sample to `results/nav_estimate.csv` and every update to `results/nav_updates.csv`:
+
+```
+./f16_flight_computer --nav-config results/f16_truth.config     # terminal 1
+./f16_trim_cosim --rtf 1 --gps-latency 0.3                       # terminal 2
+python compare_navigation.py --truth results/f16_truth.csv \
+    --estimate results/nav_estimate.csv --updates results/nav_updates.csv
+```
+
+* **Initial state: handed over.** The host appends the plant state at t = 0 to its sidecar (`init_*` keys) and
+  the filter starts from it, with Aetherion's default initial sigmas. It stands in for the alignment of step 11;
+  heading never comes from the GNSS course.
+* **Time bases.** IMU samples at their payload stamp, GNSS fixes at their validity time (the epoch index),
+  barometer conversions at SENSORTIME, unwrapped against the IMU. Arrival stamps time nothing; they measure how
+  late each update was.
+* **Late fixes** are applied by rewind and replay over a 2.55 s window; older ones are refused and counted in
+  the summary (`[fc] nav: ...`).
+* `compare_navigation.py` maps the truth into the filter's launch-centred inertial frame and reports position,
+  velocity and attitude errors in metres and in the filter's own sigmas, NIS per measurement, and the delays.
+* `scripts/run_integration_case.py --nav` does all of this on the integration case and prints the comparison.
+
 ## Verifying
 
 `verify_trajectory.py` keeps two bars apart, because they have very different resolution:

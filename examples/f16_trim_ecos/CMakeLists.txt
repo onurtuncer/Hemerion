@@ -208,8 +208,15 @@ add_dependencies(
 # the IMU, BMP390 and MMC5983MA drivers -- the controller ends of the shared-memory buses their FMUs answer on. The two
 # I2C parts get one bus each rather than sharing one as they would on a real board: sim/i2c_shm models a bus with a
 # single peripheral on it. udpReceiver.cpp is the equivalent stand-in for the GPS receiver's serial link.
-add_executable(f16_flight_computer f16_flight_computer.cpp udpReceiver.cpp)
-target_link_libraries(f16_flight_computer PRIVATE hemerion_sensors hemerion_spi_shm hemerion_i2c_shm)
+#
+# hemerion_gnc is the navigation filter (sensor fusion step 10), run in the loop when --nav-config is given.
+add_executable(f16_flight_computer f16_flight_computer.cpp f16_navigation.cpp udpReceiver.cpp)
+target_link_libraries(
+  f16_flight_computer
+  PRIVATE hemerion_sensors
+          hemerion_spi_shm
+          hemerion_i2c_shm
+          hemerion_gnc)
 # examples/common/ for log_contract.hpp: the log headers Aetherion's replay binds by name.
 target_include_directories(f16_flight_computer PRIVATE "${CMAKE_SOURCE_DIR}/examples/common")
 target_compile_features(f16_flight_computer PRIVATE cxx_std_23)
