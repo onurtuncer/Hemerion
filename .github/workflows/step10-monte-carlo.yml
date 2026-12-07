@@ -34,6 +34,8 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 #     -f cases=11,12 -f seeds=1-50 -f turbulence=8 -f seeds_per_job=10
 
 on:
+  push:
+    branches: [gnc/step10-monte-carlo]  # TEMPORARY: a new workflow cannot be dispatched before it is on main
   workflow_dispatch:
     inputs:
       cases:
