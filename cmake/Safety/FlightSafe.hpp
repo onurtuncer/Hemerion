@@ -50,10 +50,10 @@
 // applied per region; signed overflow stays undefined behaviour inside the region, as in the rest of the file, and
 // the skeleton's code does not rely on it. The fp-contract pragma must be a single string literal for _Pragma.
 #define HEMERION_FLIGHT_SAFE_BEGIN                                                                                     \
-  _Pragma("GCC push_options") _Pragma("GCC optimize(\"O2\")") _Pragma("GCC optimize(\"no-omit-frame-pointer\")")      \
-      _Pragma("GCC optimize(\"no-tree-vectorize\")") _Pragma("GCC optimize(\"no-aggressive-loop-optimizations\")")    \
-          _Pragma("GCC optimize(\"fp-contract=off\")")                                                               \
-              static_assert(true, "HEMERION_FLIGHT_SAFE_BEGIN: semicolon required")
+  _Pragma("GCC push_options") _Pragma("GCC optimize(\"O2\")") _Pragma("GCC optimize(\"no-omit-frame-pointer\")")       \
+      _Pragma("GCC optimize(\"no-tree-vectorize\")") _Pragma("GCC optimize(\"no-aggressive-loop-optimizations\")")     \
+          _Pragma("GCC optimize(\"fp-contract=off\")") static_assert(true,                                             \
+                                                                     "HEMERION_FLIGHT_SAFE_BEGIN: semicolon required")
 
 #define HEMERION_FLIGHT_SAFE_END                                                                                       \
   _Pragma("GCC pop_options") static_assert(true, "HEMERION_FLIGHT_SAFE_END: semicolon required")
