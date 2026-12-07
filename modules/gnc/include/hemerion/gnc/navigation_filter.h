@@ -1,0 +1,346 @@
+// ------------------------------------------------------------------------------
+// Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+//
+// SPDX-License-Identifier: GPL-3.0-only License-Filename: LICENSE
+// ------------------------------------------------------------------------------
+
+/// @file navigation_filter.h
+/// @brief The square-root filter fed in real time: IMU samples as they arrive, measurements by their validity time,
+///        including measurements that arrive after the filter has already moved past it (TODO-sensor-fusion.md,
+///        step 10).
+///
+/// **Ordering.** The result is defined as the in-order run Aetherion's replay harness makes (Replay.h, "Order"): each
+/// IMU interval (t_k-1, t_k] is propagated with the average of its two bounding readings, and a measurement whose
+/// validity time falls inside an interval splits it -- predict to the measurement's time, apply, predict the
+/// remainder. A measurement exactly at t_k belongs to the interval that ends there. Measurements with equal times are
+/// applied in arrival order; a GNSS fix applies its position before its velocity.
+///
+/// **Delayed measurements: rewind and replay.** A GNSS fix arrives after its validity time -- the receiver's latency,
+/// plus the transport -- by which time the filter has propagated past it. The filter keeps one snapshot per IMU sample
+/// (the state after that interval and every measurement in it) and every measurement still inside that window. A late
+/// measurement restores the snapshot just before its validity time and replays the intervals after it, applying the
+/// buffered measurements in time order, so the outcome is the in-order one, independent of arrival order. The window
+/// is `kHistory` - 1 IMU intervals; a measurement older than that is refused and counted. A measurement stamped after
+/// the newest IMU sample is held until the IMU reaches it.
+///
+/// **Cost.** One snapshot is a whole SquareRootFilter (about 1.3 KB), so `kHistory` = 64 is about 86 KB, and a fix
+/// delayed by d seconds costs d / dt_imu extra predictions. Both are fine on the H743 host build; the target build
+/// (step 11) is where they are to be measured.
+///
+/// What is not here: innovation gating, fault logic and alignment (step 11). Every measurement that reaches the
+/// filter is applied unless the update itself refuses it (non-finite input, non-positive innovation covariance).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <etl/array.h>
+#include <etl/circular_buffer.h>
+#include <etl/vector.h>
+
+#include "hemerion/gnc/geodesy.h"
+#include "hemerion/gnc/lci_frame.h"
+#include "hemerion/gnc/sqrt_filter.h"
+
+namespace hemerion::gnc
+{
+
+/// One IMU sample on the filter's time base (seconds since the frame epoch).
+struct ImuReading
+{
+  double t_s = 0.0;
+  etl::array<float, 3> gyro_rad_s{};
+  etl::array<float, 3> accel_m_s2{};
+};
+
+enum class MeasurementKind : std::uint8_t
+{
+  kGnssPosition,
+  kGnssVelocity,
+  kBarometer,
+};
+
+/// What became of a measurement handed to the filter.
+enum class FusionStatus : std::uint8_t
+{
+  kApplied,     ///< applied now, by re-running the intervals since its validity time; its update is queued
+  kPending,     ///< stamped after the newest IMU sample: held, applied when the IMU reaches it
+  kTooOld,      ///< validity time at or before the oldest snapshot: refused
+  kBufferFull,  ///< the measurement buffer is full: refused
+  kNotStarted,  ///< the filter has not been initialised
+};
+
+/// One update as it was first applied: for the log beside the estimate.
+struct AppliedUpdate
+{
+  double t_s = 0.0;             ///< validity time
+  double appliedAtImu_s = 0.0;  ///< newest IMU time when it was applied: t_s plus how late it was
+  MeasurementKind kind = MeasurementKind::kGnssPosition;
+  UpdateResult result;
+  std::uint32_t replayedIntervals = 0;  ///< IMU intervals re-run to apply it (0: held until the IMU reached it)
+};
+
+/// Counters for the log and the console summary.
+struct NavigationCounters
+{
+  std::uint32_t imuSamples = 0;
+  std::uint32_t imuOutOfOrder = 0;  ///< samples not after the newest one: skipped
+  std::uint32_t predictFailures = 0;
+  std::uint32_t measurementsApplied = 0;
+  std::uint32_t measurementsRejected = 0;  ///< refused by the update itself
+  std::uint32_t measurementsTooOld = 0;
+  std::uint32_t measurementsBufferFull = 0;
+  std::uint32_t rewinds = 0;            ///< measurements that arrived after the filter had passed their time
+  std::uint32_t replayedIntervals = 0;  ///< IMU intervals re-run for them, in all
+};
+
+/// @tparam kHistory IMU snapshots kept; the rewind window is kHistory - 1 IMU intervals.
+/// @tparam kMeasurements measurements buffered at once (the window's worth, plus those not yet reached).
+/// @tparam kApplied applied updates queued for the caller between drains.
+template <std::size_t kHistory = 64, std::size_t kMeasurements = 96, std::size_t kApplied = 32>
+class NavigationFilter
+{
+  static_assert(kHistory >= 2, "a rewind needs at least one interval");
+
+public:
+  /// Start at t0 with state x0 and covariance P0 (upper triangle, error coordinates). False if P0 does not factorise.
+  [[nodiscard]] bool initialise(const LciFrame& frame,
+                                const etl::array<double, kNoiseDim>& qcDiag,
+                                double t0_s,
+                                const SquareRootFilter::State& x0,
+                                const etl::array<double, kCovarianceUpperDim>& P0Upper)
+  {
+    nodes_.clear();
+    measurements_.clear();
+    applied_.clear();
+    counters_ = {};
+    frame_ = frame;
+    Node first;
+    first.t_s = t0_s;
+    first.hasReading = false;
+    const etl::array<double, kFrameDim> packedFrame = frame.packed();
+    if (!first.filter.initialise(packedFrame.data(), qcDiag.data(), x0, P0Upper.data()))
+      return false;
+    nodes_.push(first);
+    return true;
+  }
+
+  [[nodiscard]] bool initialised() const { return !nodes_.empty(); }
+
+  /// Propagate to the sample's time, applying every buffered measurement that falls in the interval.
+  void addImu(const ImuReading& reading)
+  {
+    if (nodes_.empty())
+      return;
+    const Node& last = nodes_.back();
+    if (!(reading.t_s > last.t_s))
+    {
+      ++counters_.imuOutOfOrder;
+      return;
+    }
+    Node next;
+    next.t_s = reading.t_s;
+    next.reading = reading;
+    next.hasReading = true;
+    next.filter = last.filter;
+    runInterval(next.filter, last, next);
+    nodes_.push(next);  // overwrites the oldest snapshot when full
+    ++counters_.imuSamples;
+    pruneMeasurements();
+  }
+
+  /// A GNSS fix valid at t: its position, then (when it carries one) its velocity.
+  FusionStatus addGnss(double t_s, const GnssReading& fix)
+  {
+    const FusionStatus position =
+        add(t_s, MeasurementKind::kGnssPosition, gnssPositionMeasurement(frame_, fix, t_s), 0.0F, 0.0F);
+    if (!fix.hasVelocity || (position != FusionStatus::kApplied && position != FusionStatus::kPending))
+      return position;
+    return add(t_s, MeasurementKind::kGnssVelocity, gnssVelocityMeasurement(frame_, fix, t_s), 0.0F, 0.0F);
+  }
+
+  /// A barometer conversion valid at t: static pressure, and the pressure-altitude sigma to give the filter.
+  FusionStatus addBarometer(double t_s, double pressure_pa, float sigma_m)
+  {
+    return add(t_s, MeasurementKind::kBarometer, {}, static_cast<float>(pressureAltitude_m(pressure_pa)), sigma_m);
+  }
+
+  /// The current estimate: the filter after the newest IMU sample.
+  [[nodiscard]] const SquareRootFilter& filter() const { return nodes_.back().filter; }
+  /// Time of the current estimate.
+  [[nodiscard]] double time() const { return nodes_.back().t_s; }
+  [[nodiscard]] const LciFrame& frame() const { return frame_; }
+  [[nodiscard]] const NavigationCounters& counters() const { return counters_; }
+
+  /// Updates applied since the last call, in the order they were first applied. A measurement re-applied during a
+  /// rewind is not reported again.
+  [[nodiscard]] const etl::vector<AppliedUpdate, kApplied>& appliedUpdates() const { return applied_; }
+  void clearAppliedUpdates() { applied_.clear(); }
+
+private:
+  struct Node
+  {
+    double t_s = 0.0;
+    ImuReading reading;
+    bool hasReading = false;
+    SquareRootFilter filter;
+  };
+
+  struct Measurement
+  {
+    double t_s = 0.0;
+    std::uint32_t sequence = 0;
+    MeasurementKind kind = MeasurementKind::kGnssPosition;
+    LciMeasurement lci;
+    float baroAltitude_m = 0.0F;
+    float baroSigma_m = 0.0F;
+    bool reported = false;
+    std::uint32_t replayedIntervals = 0;
+  };
+
+  FusionStatus add(double t_s, MeasurementKind kind, const LciMeasurement& lci, float baroAltitude_m, float baroSigma_m)
+  {
+    if (nodes_.empty())
+      return FusionStatus::kNotStarted;
+    if (!(t_s > nodes_.front().t_s))
+    {
+      ++counters_.measurementsTooOld;
+      return FusionStatus::kTooOld;
+    }
+    if (measurements_.full())
+    {
+      ++counters_.measurementsBufferFull;
+      return FusionStatus::kBufferFull;
+    }
+    Measurement m;
+    m.t_s = t_s;
+    m.sequence = nextSequence_++;
+    m.kind = kind;
+    m.lci = lci;
+    m.baroAltitude_m = baroAltitude_m;
+    m.baroSigma_m = baroSigma_m;
+
+    const bool pending = t_s > nodes_.back().t_s;
+    // Otherwise the filter is already past t: restart from the newest snapshot strictly earlier than t (the interval
+    // it starts contains t) and re-run every interval after it.
+    std::size_t j = nodes_.size() - 1;
+    while (!pending && j > 0 && !(nodes_[j].t_s < t_s))
+      --j;
+    if (!pending)
+    {
+      m.replayedIntervals = static_cast<std::uint32_t>(nodes_.size() - 1 - j);
+      ++counters_.rewinds;
+      counters_.replayedIntervals += m.replayedIntervals;
+    }
+
+    // Sorted by time, ties in arrival order.
+    auto it = measurements_.begin();
+    while (it != measurements_.end() && !(t_s < it->t_s))
+      ++it;
+    measurements_.insert(it, m);
+    if (pending)
+      return FusionStatus::kPending;
+
+    SquareRootFilter f = nodes_[j].filter;
+    for (std::size_t k = j + 1; k < nodes_.size(); ++k)
+    {
+      runInterval(f, nodes_[k - 1], nodes_[k]);
+      nodes_[k].filter = f;
+    }
+    return FusionStatus::kApplied;
+  }
+
+  /// Propagate f over (a.t, b.t] with the readings held at the average of the two bounding samples (b's alone when a
+  /// has none: the interval after initialisation), applying the measurements in the interval in order.
+  void runInterval(SquareRootFilter& f, const Node& a, const Node& b)
+  {
+    etl::array<float, 3> gyro = b.reading.gyro_rad_s;
+    etl::array<float, 3> accel = b.reading.accel_m_s2;
+    if (a.hasReading)
+    {
+      for (std::size_t i = 0; i < 3; ++i)
+      {
+        gyro[i] = 0.5F * (a.reading.gyro_rad_s[i] + b.reading.gyro_rad_s[i]);
+        accel[i] = 0.5F * (a.reading.accel_m_s2[i] + b.reading.accel_m_s2[i]);
+      }
+    }
+    double tCur = a.t_s;
+    for (Measurement& m : measurements_)
+    {
+      if (!(m.t_s > a.t_s))
+        continue;
+      if (m.t_s > b.t_s)
+        break;
+      if (m.t_s > tCur)
+      {
+        predict(f, gyro, accel, m.t_s - tCur);
+        tCur = m.t_s;
+      }
+      apply(f, m, b.t_s);
+    }
+    if (b.t_s > tCur)
+      predict(f, gyro, accel, b.t_s - tCur);
+  }
+
+  void predict(SquareRootFilter& f, const etl::array<float, 3>& gyro, const etl::array<float, 3>& accel, double dt_s)
+  {
+    if (!f.predict(gyro.data(), accel.data(), static_cast<float>(dt_s)))
+      ++counters_.predictFailures;
+  }
+
+  void apply(SquareRootFilter& f, Measurement& m, double intervalEnd_s)
+  {
+    UpdateResult r;
+    switch (m.kind)
+    {
+      case MeasurementKind::kGnssPosition:
+        r = f.updateGnssPosition(m.lci.y.data(), m.lci.cov.data());
+        break;
+      case MeasurementKind::kGnssVelocity:
+        r = f.updateGnssVelocity(m.lci.y.data(), m.lci.cov.data());
+        break;
+      case MeasurementKind::kBarometer:
+        r = f.updateBarometer(m.baroAltitude_m, m.baroSigma_m);
+        break;
+    }
+    if (m.reported)
+      return;
+    m.reported = true;
+    if (r.applied)
+      ++counters_.measurementsApplied;
+    else
+      ++counters_.measurementsRejected;
+    if (!applied_.full())
+    {
+      AppliedUpdate u;
+      u.t_s = m.t_s;
+      // During a rewind the newest snapshot is later than the interval being re-run; when the IMU reaches a held
+      // measurement, the interval being run is the newest.
+      const double newest = nodes_.back().t_s;
+      u.appliedAtImu_s = newest > intervalEnd_s ? newest : intervalEnd_s;
+      u.kind = m.kind;
+      u.result = r;
+      u.replayedIntervals = m.replayedIntervals;
+      applied_.push_back(u);
+    }
+  }
+
+  /// Forget measurements the oldest snapshot is already past: no rewind can reach them.
+  void pruneMeasurements()
+  {
+    const double oldest = nodes_.front().t_s;
+    auto it = measurements_.begin();
+    while (it != measurements_.end() && !(it->t_s > oldest))
+      ++it;
+    measurements_.erase(measurements_.begin(), it);
+  }
+
+  LciFrame frame_;
+  etl::circular_buffer<Node, kHistory> nodes_;
+  etl::vector<Measurement, kMeasurements> measurements_;
+  etl::vector<AppliedUpdate, kApplied> applied_;
+  NavigationCounters counters_;
+  std::uint32_t nextSequence_ = 0;
+};
+
+}  // namespace hemerion::gnc

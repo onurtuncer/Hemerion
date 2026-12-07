@@ -9,10 +9,18 @@
 # checked in, never edited by hand, replaced only by a new delivery src/sqrt_filter.cpp hand-written skeleton:
 # square-root covariance, sequential scalar updates
 #
+# Step 10: src/geodesy.cpp and src/lci_frame.cpp bring measurements into the launch-centred inertial frame;
+# include/hemerion/gnc/navigation_filter.h runs the filter in the loop, with delayed-measurement rewind and replay.
+#
 # The hash of the generated code is compiled in (hemerion::gnc::compiledConfigurationHash()) and gates the replay test.
 # ------------------------------------------------------------------------------
 
-add_library(hemerion_gnc STATIC src/sqrt_filter.cpp src/hemerion_ekf.c)
+add_library(
+  hemerion_gnc STATIC
+  src/sqrt_filter.cpp
+  src/hemerion_ekf.c
+  src/geodesy.cpp
+  src/lci_frame.cpp)
 
 target_include_directories(hemerion_gnc PUBLIC include)
 target_include_directories(hemerion_gnc PRIVATE src "${PROJECT_SOURCE_DIR}/cmake/Safety")
