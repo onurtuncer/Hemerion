@@ -1,8 +1,8 @@
 # modules/gnc/
 
 > **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
-> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-03 from
-> Aetherion commit `084be34`) plus the hand-written float32 square-root skeleton (`src/sqrt_filter.cpp`). The native
+> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-07 from
+> Aetherion commit `eb787c2`, the merge of its PR #137, with CppADCodeGen 2.5.0 from vcpkg) plus the hand-written float32 square-root skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
 > gate. Not done: the target build (arm-none-eabi, Renode), delayed GNSS handling, alignment, fault logic, `gnc.fmu`,
 > `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md) steps 9 to 11.

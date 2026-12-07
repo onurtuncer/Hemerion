@@ -578,11 +578,17 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       (2026-12-03).
 - [x] Generated C and header checked in under `src/` with the configuration
       hash `0x9eb76d407a6991d9` (right-invariant, `covariance=square-root`),
-      GPL-3.0-only banner, Aetherion commit `084be34` (branch
-      `iekf-rocket-ascent-scenario`, Aetherion PR #137; re-deliver from the
-      merge commit once it lands). Made with the generator built by hand
-      against CppADCodeGen master (`bd3c44f`), not the vcpkg 2.5.0 the
-      banner names; regenerate with the pinned version before release.
+      GPL-3.0-only banner. **Re-delivered 2026-12-07 from Aetherion
+      `eb787c2`**, the merge commit of its PR #137 (first delivered from
+      the branch commit `084be34`), with the generator built from that
+      commit against the pinned CppADCodeGen 2.5.0 from vcpkg. The pinned
+      build reproduces the first delivery byte for byte (it had been made
+      with a generator hand-built against CppADCodeGen master `bd3c44f`),
+      so the only change to the C is the generator-commit line. The
+      golden file moved with it: Hemerion had Aetherion `6c7c254`'s
+      (equilibration); `eb787c2` adds `ad7ec0c` (rank-revealing
+      `psdFactor`), and `generate_golden_vectors` from the same build
+      reproduces the committed file exactly.
 - [x] Filter skeleton, hand-written (`sqrt_filter.{h,cpp}`): float32,
       fixed-size, no heap, ETL (`etl::array`), square-root covariance as
       decided in Aetherion's step 7b (QR time update; Potter updates on
@@ -613,7 +619,12 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       recursion showed Aetherion's `psdFactor` dropped small Qd variances; it is
       fixed (equilibration, 2026-12-03) and the committed 1 s golden was
       regenerated. Against the corrected 60 s reference the covariance deviates
-      by 2 % in float32 (0.0206, was 0.48). Float32 tolerances for long runs
+      by 2 % in float32 (0.0206, was 0.48). **Against `eb787c2`'s reference**
+      (rank-revealing `psdFactor`, 2026-12-07): the 1 s figures are
+      unchanged to three digits, and over 60 s float32 stays within 0.053
+      sigma (attitude, gyro bias), 0.010 sigma (accel bias) and 0.007 sigma
+      or less elsewhere, covariance 2.0 % relative (0.0203). The 0.36 sigma
+      accel-bias gap was the reference's. Float32 tolerances for long runs
       are still to be agreed with Aetherion. The test gates the 60 s run at 0.5
       sigma and only reports the covariance deviation. `gnc.replay_refuses_wrong_hash` checks the hash gate. The test
       also checks the banner and generator marker of the generated files.
