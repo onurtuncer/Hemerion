@@ -1023,13 +1023,18 @@ void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path&
     throw std::runtime_error("cannot open " + summary_path.string() + " for writing");
   }
   summary << std::setprecision(10);
-  for (const std::string name : { "imu_samples", "gnss_fixes", "baro_samples", "updates_applied", "updates_rejected",
-                                  "updates_too_old", "rewinds" })
+  for (const std::string name : { "imu_samples",
+                                  "gnss_fixes",
+                                  "baro_samples",
+                                  "updates_applied",
+                                  "updates_rejected",
+                                  "updates_too_old",
+                                  "rewinds" })
   {
     summary << name << '=' << count(("gnc::" + name).c_str()) << '\n';
   }
-  for (const std::string name : { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity",
-                                  "nis_mean_baro" })
+  for (const std::string name :
+       { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro" })
   {
     summary << name << '=' << real(("gnc::" + name).c_str()) << '\n';
   }
@@ -1040,8 +1045,8 @@ void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path&
             << " s)\n"
             << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
             << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro") << " (1)\n"
-            << "[cosim] gnc: estimate written to " << nav_csv.string() << ", counters to "
-            << summary_path.string() << "\n";
+            << "[cosim] gnc: estimate written to " << nav_csv.string() << ", counters to " << summary_path.string()
+            << "\n";
 }
 
 /// The gyro full scale in deg/s, as the GNC FMU's imu_range_dps parameter takes it.
