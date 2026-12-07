@@ -24,6 +24,8 @@ set(HEMERION_GPS_FMU_ARCHIVE "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_gps_fmu.f
 set(HEMERION_IMU_FMU_ARCHIVE "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_imu_fmu.fmu")
 set(HEMERION_BMP390_FMU_ARCHIVE "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_bmp390_fmu.fmu")
 set(HEMERION_MMC5983MA_FMU_ARCHIVE "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_mmc5983ma_fmu.fmu")
+# The flight computer as an FMU (modules/gnc/fmu), loaded with f16_autopilot_cosim --gnc.
+set(HEMERION_GNC_FMU_ARCHIVE "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_gnc_fmu.fmu")
 
 # Ecos is fetched by whichever example directory CMake reaches first; the guard makes this one buildable on its own.
 include(FetchContent)
@@ -188,12 +190,14 @@ target_compile_definitions(
           HEMERION_GPS_FMU_PATH="${HEMERION_GPS_FMU_ARCHIVE}"
           HEMERION_IMU_FMU_PATH="${HEMERION_IMU_FMU_ARCHIVE}"
           HEMERION_BMP390_FMU_PATH="${HEMERION_BMP390_FMU_ARCHIVE}"
-          HEMERION_MMC5983MA_FMU_PATH="${HEMERION_MMC5983MA_FMU_ARCHIVE}")
+          HEMERION_MMC5983MA_FMU_PATH="${HEMERION_MMC5983MA_FMU_ARCHIVE}"
+          HEMERION_GNC_FMU_PATH="${HEMERION_GNC_FMU_ARCHIVE}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   target_compile_definitions(f16_autopilot_cosim PRIVATE FMT_CONSTEVAL=)
 endif()
 add_dependencies(
   f16_autopilot_cosim
+  hemerion_gnc_fmu_fmi2
   hemerion_gps_fmu_fmi2
   hemerion_imu_fmu_fmi2
   hemerion_bmp390_fmu_fmi2

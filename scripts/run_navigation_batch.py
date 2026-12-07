@@ -6,7 +6,8 @@
 # ------------------------------------------------------------------------------
 """A seeded Monte Carlo batch of the flight computer as an FMU (sensor fusion step 10).
 
-Flies one NESC check-case through f16_trim_cosim --gnc once per seed, at the sensor-fusion baseline (IMU
+Flies one NESC check-case through its host with --gnc once per seed -- f16_trim_cosim for 11 and 12,
+examples/f16_autopilot_ecos's f16_autopilot_cosim for 13.1 to 13.4 -- at the sensor-fusion baseline (IMU
 100 Hz, GNSS 10 Hz, --step 0.01) and unpaced (--rtf 0: gnc.fmu runs in lockstep, so the result is a function
 of the seed alone and pacing would only cost wall time). Seed N is the host's --seed N -- each sensor's seed is
 hashed from it -- and, with turbulence on, --turbulence-seed N: step7-log-batch.yml's convention, so one
@@ -24,8 +25,8 @@ Per seed, in --out/case<case>-seed<N>/:
 
 then scripts/aggregate_navigation_batch.py writes the table over the seeds into --out (summary.md,
 summary.csv, anees.csv). The runs go one after another: the GPS FMU sends to a fixed UDP port, so two
-co-simulations on one host would hear each other's receiver. Cases 11 and 12 only: f16_autopilot_cosim
-(13.x) does not take --gnc yet.
+co-simulations on one host would hear each other's receiver (and share the default shared-memory bus
+names).
 
 Exit status 0 when every seed ran and compared, 1 otherwise (the others are still flown and aggregated).
 
@@ -45,7 +46,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 COMPARE = HERE.parent / "examples" / "f16_trim_ecos" / "compare_navigation.py"
 AGGREGATE = HERE / "aggregate_navigation_batch.py"
-CASES = {"11": 200.0, "12": 200.0}  # the reference windows, as scripts/run_integration_case.py's CASES
+# The reference windows, as scripts/run_integration_case.py's CASES, and the host that flies each case.
+CASES = {"11": 200.0, "12": 200.0, "13.1": 60.0, "13.2": 60.0, "13.3": 240.0, "13.4": 240.0}
+HOSTS = {"11": "f16_trim_cosim", "12": "f16_trim_cosim", "13.1": "f16_autopilot_cosim",
+         "13.2": "f16_autopilot_cosim", "13.3": "f16_autopilot_cosim", "13.4": "f16_autopilot_cosim"}
 
 
 def parse_seeds(text: str) -> list[int]:
@@ -64,11 +68,13 @@ def parse_seeds(text: str) -> list[int]:
     return seeds
 
 
-def host_path(bin_dir: Path) -> Path:
-    for name in ("f16_trim_cosim", "f16_trim_cosim.exe"):
+def host_path(args: argparse.Namespace) -> Path:
+    host = HOSTS[args.case]
+    bin_dir = args.bin if host == "f16_trim_cosim" else (args.autopilot_bin or args.bin.parent / "f16_autopilot_ecos")
+    for name in (host, host + ".exe"):
         if (bin_dir / name).is_file():
             return (bin_dir / name).resolve()
-    raise SystemExit(f"no f16_trim_cosim in {bin_dir}")
+    raise SystemExit(f"no {host} in {bin_dir}")
 
 
 def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
@@ -110,9 +116,13 @@ def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bin", type=Path, required=True, help="the directory holding f16_trim_cosim")
+    parser.add_argument("--autopilot-bin", type=Path,
+                        help="the directory holding f16_autopilot_cosim (default: ../f16_autopilot_ecos from --bin)")
     parser.add_argument("--case", choices=list(CASES), default="11", help="NESC check-case (default 11)")
     parser.add_argument("--seeds", type=parse_seeds, default=parse_seeds("1-20"), help="e.g. 1-20 or 1,3,5-8")
-    parser.add_argument("--stop", type=float, help="simulated seconds per run (default: the case's window, 200)")
+    parser.add_argument("--stop", type=float,
+                        help="simulated seconds per run (default: the case's window: 200 s, 60 s for 13.1 and 13.2, "
+                             "240 s for 13.3 and 13.4)")
     parser.add_argument("--turbulence", type=float, default=8.0,
                         help="MIL-F-8785C W20 [m/s], 0 for calm air (default 8, as step 7's batch)")
     parser.add_argument("--gps-latency", type=float, help="receiver latency [s], passed to the host")
@@ -124,7 +134,7 @@ def main() -> int:
         parser.error("--stop must be positive and --turbulence not negative")
     args.timeout_s = args.timeout_s or max(600.0, 3.0 * args.stop + 300.0)
 
-    host = host_path(args.bin)
+    host = host_path(args)
     args.out.mkdir(parents=True, exist_ok=True)
     print(f"case {args.case}: {len(args.seeds)} seeds, {args.stop:g} s, W20 {args.turbulence:g} m/s, "
           f"host {host}", flush=True)

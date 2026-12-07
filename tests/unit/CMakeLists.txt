@@ -78,6 +78,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME scripts.compare_run_values COMMAND "${Python3_EXECUTABLE}"
                                                    "${CMAKE_CURRENT_SOURCE_DIR}/test_compare_run_values.py")
   set_tests_properties(scripts.compare_run_values PROPERTIES LABELS "unit")
+  # The navigation verdict per check-case (scripts/judge_navigation.py) against reports built to fail one criterion at a
+  # time.
+  add_test(NAME scripts.judge_navigation COMMAND "${Python3_EXECUTABLE}"
+                                                 "${CMAKE_CURRENT_SOURCE_DIR}/test_judge_navigation.py")
+  set_tests_properties(scripts.judge_navigation PROPERTIES LABELS "unit")
   # The gnc.fmu Monte Carlo table (scripts/aggregate_navigation_batch.py) against synthetic runs of known consistency.
   # It needs numpy, which the build jobs do not install, so it is added only where the interpreter has it.
   execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy" RESULT_VARIABLE hemerion_python_numpy OUTPUT_QUIET
