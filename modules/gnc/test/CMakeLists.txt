@@ -9,21 +9,35 @@
 
 add_executable(test_hemerion_gnc_replay test_replay_equivalence.cpp)
 target_link_libraries(test_hemerion_gnc_replay PRIVATE hemerion_gnc hemerion_test_support)
-target_compile_definitions(
-  test_hemerion_gnc_replay
-  PRIVATE HEMERION_GNC_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
-          HEMERION_GNC_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../src")
+target_compile_definitions(test_hemerion_gnc_replay PRIVATE HEMERION_GNC_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+                                                            HEMERION_GNC_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
 add_test(NAME gnc.replay_equivalence COMMAND test_hemerion_gnc_replay)
 set_tests_properties(gnc.replay_equivalence PROPERTIES LABELS "unit")
 
-# The contract's other half: a golden file whose hash differs from the compiled-in one is refused, not replayed. The copy
-# is made at configure time with the last hex digit changed; the test passes only if the binary says it refused.
+# The contract's other half: a golden file whose hash differs from the compiled-in one is refused, not replayed. The
+# copy is made at configure time with the last hex digit changed; the test passes only if the binary says it refused.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/nav-baro-gnss16_right-invariant.txt" _golden)
-string(REGEX REPLACE "\nhash,0x([0-9a-f]+)[0-9a-f]\n" "\nhash,0x\\1f\n" _golden_wrong_hash "${_golden}")
+string(
+  REGEX
+  REPLACE "\nhash,0x([0-9a-f]+)[0-9a-f]\n"
+          "\nhash,0x\\1f\n"
+          _golden_wrong_hash
+          "${_golden}")
 if(_golden_wrong_hash STREQUAL _golden)
-  string(REGEX REPLACE "\nhash,0x([0-9a-f]+)f\n" "\nhash,0x\\10\n" _golden_wrong_hash "${_golden}")
+  string(
+    REGEX
+    REPLACE "\nhash,0x([0-9a-f]+)f\n"
+            "\nhash,0x\\10\n"
+            _golden_wrong_hash
+            "${_golden}")
 endif()
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/golden_wrong_hash.txt" "${_golden_wrong_hash}")
-add_test(NAME gnc.replay_refuses_wrong_hash COMMAND test_hemerion_gnc_replay "${CMAKE_CURRENT_BINARY_DIR}/golden_wrong_hash.txt")
-set_tests_properties(gnc.replay_refuses_wrong_hash PROPERTIES LABELS "unit" PASS_REGULAR_EXPRESSION "REFUSED: golden hash")
+add_test(NAME gnc.replay_refuses_wrong_hash COMMAND test_hemerion_gnc_replay
+                                                    "${CMAKE_CURRENT_BINARY_DIR}/golden_wrong_hash.txt")
+set_tests_properties(
+  gnc.replay_refuses_wrong_hash
+  PROPERTIES LABELS
+             "unit"
+             PASS_REGULAR_EXPRESSION
+             "REFUSED: golden hash")

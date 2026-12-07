@@ -23,7 +23,7 @@ directory here is indistinguishable from a built one at configure time. Status i
 | `power/` | **built** | Battery monitor, regulator sequencer |
 | `comms/` | **partial** | CAN framing only — one source file. EtherCAT slave stack and MAVLink codec are not built, and EtherCAT is not currently being pursued |
 | `actuators/` | **empty** | Servo, ESC, pyro channel drivers — no sources, no `CMakeLists.txt` |
-| `gnc/` | **empty** | EKF/UKF state estimation, control law — no sources, no `CMakeLists.txt` |
+| `gnc/` | **partial** | Float32 square-root invariant EKF skeleton around Aetherion's generated code, native replay test. Target build, fault logic and control law are not built — see `gnc/README.md` |
 | `datalogger/` | **empty** | Flash ring buffer, COBS framing, telemetry packetiser — no sources, no `CMakeLists.txt` |
 
 OpenAMP/RPMsg transport under `comms/` is planned — see `bsp/README.md`'s AMP targets.
