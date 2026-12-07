@@ -1,0 +1,75 @@
+% ------------------------------------------------------------------------------
+% Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+%
+% SPDX-License-Identifier: GPL-3.0-only
+% License-Filename: LICENSE
+% ------------------------------------------------------------------------------
+%
+% The seeded Monte Carlo batch of gnc.fmu: one integer seed names a flight,
+% each flight is compared with its truth, and the runs are read together into
+% the ensemble consistency figures.
+
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  blk/.style={draw, rounded corners=2pt, align=flush center, font=\small,
+              minimum height=10mm, inner sep=4pt, fill=white},
+  seed/.style={blk, fill=orange!12},
+  sim/.style={blk, fill=green!10},
+  gnc/.style={blk, fill=blue!8},
+  res/.style={blk, fill=gray!12},
+  grp/.style={draw, dashed, rounded corners=4pt, inner sep=7pt},
+  lbl/.style={font=\scriptsize, align=center},
+  flow/.style={->, thick},
+}
+
+\begin{document}
+\begin{tikzpicture}[node distance=7mm and 9mm]
+
+  % ---- one seed ---------------------------------------------------------------
+  \node[seed, text width=24mm] (seed) {seed $N$};
+  \node[sim, text width=40mm, right=of seed] (host)
+       {\texttt{f16\_trim\_cosim -{}-gnc}\\{\scriptsize \texttt{-{}-seed} $N$, \texttt{-{}-turbulence-seed} $N$,\\ case 11 or 12, \texttt{-{}-rtf 0}}};
+  \node[res, text width=36mm, right=of host, yshift=8mm] (est)
+       {\texttt{nav\_estimate.csv}\\{\scriptsize $\hat{x}(t)$, $\sigma(t)$}};
+  \node[res, text width=36mm, right=of host, yshift=-8mm] (truth)
+       {\texttt{f16\_truth.csv}\\{\scriptsize $x(t)$, frame origin}};
+  \node[gnc, text width=38mm, right=of est, yshift=-8mm] (cmp)
+       {\texttt{compare\_navigation.py}\\{\scriptsize $e = \hat{x} \ominus x$ in LCI,\\ $z = e/\sigma$ per axis}};
+  \draw[flow] (seed) -- (host);
+  \draw[flow] (host.east) -- ++(4mm,0) |- (est.west);
+  \draw[flow] (host.east) -- ++(4mm,0) |- (truth.west);
+  \draw[flow] (est.east) -- ++(4mm,0) |- (cmp.west);
+  \draw[flow] (truth.east) -- ++(4mm,0) |- (cmp.west);
+
+  \begin{scope}[on background layer]
+    \node[grp, fit=(seed)(host)(est)(truth)(cmp),
+          label={[font=\small\bfseries]above:one run per seed, \texttt{scripts/run\_navigation\_batch.py}}] (run) {};
+  \end{scope}
+
+  % ---- stacked copies: the other seeds ------------------------------------------
+  \foreach \k in {1,2} {
+    \draw[dashed, rounded corners=4pt, gray] ($(run.south west)+(\k*2mm,-\k*2mm)$) -- ($(run.south east)+(\k*2mm,-\k*2mm)$)
+      -- ($(run.north east)+(\k*2mm,-\k*2mm)$);
+  }
+  \node[lbl, text width=46mm, anchor=north west] at ($(run.south west)+(0,-7mm)$) {seeds $1 \dots N_{\mathrm{runs}}$, one after another per job (fixed UDP port)};
+
+  % ---- ensemble ---------------------------------------------------------------
+  \node[gnc, text width=58mm, below=24mm of cmp.south, anchor=north] (agg)
+       {\texttt{aggregate\_navigation\_batch.py}\\[2pt]
+        {\scriptsize $\mathrm{ANEES}(t) = \dfrac{1}{N_{\mathrm{runs}}}\displaystyle\sum_{i} z_i(t)^{\mathsf T} z_i(t)$\\[2pt]
+         pooled NIS per measurement}};
+  \draw[flow] ($(cmp.south)+(4mm,0)$) -- node[lbl, right, pos=0.7]{\texttt{nav\_errors.csv}} ($(agg.north)+(4mm,0)$);
+  \draw[flow] (host.south) |- node[lbl, pos=0.4, right]{\texttt{nav\_summary.txt}\\ (NIS means)} (agg.west);
+
+  \node[res, text width=72mm, below=of agg] (band)
+       {{\scriptsize consistent if $N_{\mathrm{runs}}\,\mathrm{ANEES}(t) \sim \chi^2_{3N_{\mathrm{runs}}}$:\\
+        share of samples inside the two-sided 95\,\% band;\\ below it: sigmas pessimistic, above: optimistic}};
+  \draw[flow] (agg) -- (band);
+\end{tikzpicture}
+\end{document}

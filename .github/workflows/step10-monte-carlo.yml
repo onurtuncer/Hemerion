@@ -7,9 +7,9 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 # per measurement, and the errors in metres over the seeds.
 #
 # gnc.fmu runs in lockstep, so the runs are unpaced (--rtf 0) and a seed's
-# result is a function of the seed alone: about 0.4 s of wall time per
-# simulated second on a runner, so 10 seeds of case 11's 200 s window take
-# about 15 min. Cases 11 (baseline) and 12 (degraded mode: no GNSS fix,
+# result is a function of the seed alone. On a hosted runner 10 seeds of a
+# 200 s window took 23 to 47 min (0.7 to 1.4 s of wall time per simulated
+# second; first batch, 2026-12-07). Cases 11 (baseline) and 12 (degraded mode: no GNSS fix,
 # barometer below its rated floor); 13.x fly f16_autopilot_cosim, which does
 # not take --gnc yet.
 #
@@ -21,8 +21,9 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 # The plant FMU comes from the Aetherion build pinned in
 # cmake/aetherion_plant_version.cmake. This workflow does not build it: it
 # restores the cache entry integration.yml saves (same key: runner OS, pinned
-# commit, AETHERION_RECIPE), which every push to main refreshes. A branch that
-# moves the pin can dispatch this once its own integration run has passed.
+# commit, AETHERION_RECIPE), which every push to main refreshes. Caches saved
+# by pull-request runs are not visible here, so a change of pin can be flown
+# once it is on main.
 #
 # Each job flies its seeds one after another with
 # scripts/run_navigation_batch.py (the GPS FMU's UDP port is fixed, so runs on
@@ -34,8 +35,6 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 #     -f cases=11,12 -f seeds=1-50 -f turbulence=8 -f seeds_per_job=10
 
 on:
-  push:
-    branches: [gnc/step10-monte-carlo]  # TEMPORARY: a new workflow cannot be dispatched before it is on main
   workflow_dispatch:
     inputs:
       cases:
@@ -158,7 +157,7 @@ jobs:
     name: case ${{ matrix.case }} seeds ${{ matrix.first }}-${{ matrix.last }}
     needs: plan
     runs-on: ubuntu-24.04
-    # 50 seeds x 200 s at about 0.4 s per simulated second is about 70 min; each run is capped by the runner at
+    # 50 seeds x 200 s at up to 1.4 s per simulated second is about 4 h; each run is capped by the runner at
     # max(600 s, 3 x duration + 300 s).
     timeout-minutes: 300
     strategy:

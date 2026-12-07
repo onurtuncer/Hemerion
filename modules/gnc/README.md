@@ -133,6 +133,10 @@ master in lockstep instead of as a separate process:
 Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitude 0.61 deg, every sample inside
 3 sigma, NIS 2.65 / 2.83 / 0.12; two runs give byte-identical estimates.
 
+Over seeds: `scripts/run_navigation_batch.py` (one run per seed) and `scripts/aggregate_navigation_batch.py` (Monte
+Carlo ANEES and pooled NIS), on Linux through `.github/workflows/step10-monte-carlo.yml`. The first 50-seed batch and
+what it says about yaw and case 12: `doc/gnc_navigation.rst`, "Monte Carlo batch".
+
 ## Dependencies once implemented
 
 Per `modules/README.md`'s rules: `FreeRTOS::Kernel`, `ETL::etl`, and the BSP HAL headers only.

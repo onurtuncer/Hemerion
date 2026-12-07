@@ -103,12 +103,37 @@ def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def skew_log(r: np.ndarray) -> np.ndarray:
-    """The rotation vector of each 3x3 rotation (small and moderate angles)."""
-    cos = np.clip((np.trace(r, axis1=-2, axis2=-1) - 1.0) / 2.0, -1.0, 1.0)
-    angle = np.arccos(cos)
-    w = np.stack([r[..., 2, 1] - r[..., 1, 2], r[..., 0, 2] - r[..., 2, 0], r[..., 1, 0] - r[..., 0, 1]], -1)
-    scale = np.where(angle < 1e-9, 0.5, angle / (2.0 * np.sin(np.maximum(angle, 1e-12))))
-    return w * scale[..., None]
+    """The rotation vector of each 3x3 rotation, through its unit quaternion (Shepperd: the largest of w, x, y, z
+    first), so it stays finite at every angle -- dividing by sin(angle) blew up near 180 deg, where a diverged
+    filter on case 12 ends."""
+    m = r.reshape(-1, 3, 3)
+    tr = np.trace(m, axis1=-2, axis2=-1)
+    d = np.stack([tr, m[:, 0, 0], m[:, 1, 1], m[:, 2, 2]], -1)
+    pick = np.argmax(d, axis=-1)
+    q = np.empty((len(m), 4))
+    for k in range(4):
+        sel = pick == k
+        if not np.any(sel):
+            continue
+        s = m[sel]
+        if k == 0:
+            big = np.sqrt(1.0 + tr[sel]) * 2.0
+            q[sel] = np.stack([0.25 * big, (s[:, 2, 1] - s[:, 1, 2]) / big, (s[:, 0, 2] - s[:, 2, 0]) / big,
+                               (s[:, 1, 0] - s[:, 0, 1]) / big], -1)
+        else:
+            i, j, l = k - 1, k % 3, (k + 1) % 3
+            big = np.sqrt(np.maximum(1.0 + s[:, i, i] - s[:, j, j] - s[:, l, l], 0.0)) * 2.0
+            part = np.empty((len(s), 4))
+            part[:, 0] = (s[:, l, j] - s[:, j, l]) / big
+            part[:, 1 + i] = 0.25 * big
+            part[:, 1 + j] = (s[:, j, i] + s[:, i, j]) / big
+            part[:, 1 + l] = (s[:, l, i] + s[:, i, l]) / big
+            q[sel] = part
+    q *= np.where(q[:, :1] < 0.0, -1.0, 1.0)  # w >= 0: the shorter way round, angle in [0, pi]
+    v = np.linalg.norm(q[:, 1:], axis=-1)
+    angle = 2.0 * np.arctan2(v, q[:, 0])
+    scale = np.where(v < 1e-12, 2.0, angle / np.maximum(v, 1e-300))
+    return (q[:, 1:] * scale[:, None]).reshape(r.shape[:-1])
 
 
 def truth_in_lci(truth: dict[str, np.ndarray], sidecar: dict[str, str], t: np.ndarray):

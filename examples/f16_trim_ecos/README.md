@@ -154,7 +154,9 @@ python compare_navigation.py --truth results/f16_truth.csv \
 python compare_navigation.py --truth results/f16_truth.csv --estimate results/nav_estimate.csv
 ```
 
-The magnetometer is not brought up in this mode (`MMC5983MA not driven` in the bring-up line). Block diagrams of
+The magnetometer is not brought up in this mode (`MMC5983MA not driven` in the bring-up line). The GNC FMU's counters
+and NIS means also go to `nav_summary.txt` beside the estimate; `compare_navigation.py --json --errors-csv` writes its
+figures and the per-sample errors that `scripts/run_navigation_batch.py` aggregates over seeds. Block diagrams of
 both hosts, the preprocessing and rewind and replay: `doc/gnc_navigation.rst`.
 
 ## Verifying

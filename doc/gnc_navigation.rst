@@ -295,6 +295,116 @@ actually makes.
 The barometer's low NIS is the same as in Aetherion's replay on the same logs
 (0.13). The filter's barometer noise is conservative for the BMP390 model.
 
+Monte Carlo batch
+-----------------
+
+One run says little about whether the filter's covariance is honest. The batch
+flies the same case over many seeds and judges the ensemble.
+
+.. figure:: _static/gnc_monte_carlo.png
+   :alt: Seeded Monte Carlo batch: one co-simulation per seed, compared with
+         its truth, then read together into ANEES and pooled NIS
+   :width: 100%
+
+   One run per seed, then the ensemble.
+
+Seed :math:`N` is the host's ``--seed N`` (each sensor's seed is hashed from it)
+and ``--turbulence-seed N``, the convention of the step 7 log batch, so one
+integer names a flight. Because gnc.fmu runs in lockstep, a seed's result does
+not depend on the host's speed and the runs are unpaced.
+
+For each run, ``compare_navigation.py --errors-csv`` writes the error
+:math:`e_i(t)` and the filter's sigma :math:`\sigma_i(t)` per axis. With
+:math:`z_i = e_i / \sigma_i` over :math:`N_r` runs,
+
+.. math::
+
+   \mathrm{ANEES}(t) = \frac{1}{N_r} \sum_{i=1}^{N_r} z_i(t)^{\mathsf T} z_i(t),
+   \qquad
+   N_r\,\mathrm{ANEES}(t) \sim \chi^2_{3 N_r}
+
+for a consistent filter (Bar-Shalom, Li and Kirubarajan, sec. 5.4), so about
+95 % of the samples should fall inside the two-sided 95 % band. Below the band
+the sigmas are pessimistic; above it they are optimistic. The NEES is diagonal,
+because the FMU publishes sigmas, not the full covariance. The NIS comes from
+the FMU's own means (``nav_summary.txt``), pooled over the runs with each run
+weighted by its number of updates.
+
+.. code-block:: bash
+
+   python scripts/run_navigation_batch.py --bin build/examples-native/examples/f16_trim_ecos \
+       --case 11 --seeds 1-20 --stop 200 --turbulence 8 --out results/mc-case11
+
+On Linux, ``.github/workflows/step10-monte-carlo.yml`` (manual dispatch) splits
+the seeds over jobs and writes the tables to the job summary.
+
+First batch
+~~~~~~~~~~~
+
+Cases 11 and 12, seeds 1 to 50, 200 s, W20 8 m/s, Aetherion 0.18.2, Linux
+(run 47830481725, 2026-12-07). Statistics are taken over the second half,
+100 s to 200 s.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 33 33
+
+   * - Quantity
+     - Case 11 (baseline)
+     - Case 12 (degraded, no GNSS)
+   * - Runs completed
+     - 50 of 50
+     - 50 of 50
+   * - ANEES position (band 2.36 to 3.72)
+     - 14.0, never in band
+     - 9.6e3, diverged
+   * - ANEES velocity
+     - 3.01, 90.8 % of samples in band
+     - 1.1e5, diverged
+   * - ANEES attitude
+     - 10.3, never in band
+     - 2.1e6, diverged
+   * - Position error rms (mean over seeds)
+     - 0.39 m (0.18 to 0.66)
+     - 23 km (0.6 to 311 km)
+   * - Velocity error rms
+     - 0.023 m/s
+     - 233 m/s
+   * - Attitude error rms
+     - 2.5° (0.66 to 12.3)
+     - 49°, final up to 179°
+   * - Pooled NIS, GNSS position / velocity / baro
+     - 3.03 / 2.98 / 0.115
+     - no fix / no fix / 91
+
+What the first batch shows:
+
+* **Velocity is consistent** on case 11. The GNSS NIS sits on its expected
+  values, so the measurement model matches the receiver.
+* **Yaw is overconfident** on case 11. Without a magnetometer the yaw sigma
+  first grows, as expected. It then collapses to about 1° while the yaw error
+  reaches 12° (seed 14). Seed 8 flown in calm air drifts 14° under a 1° sigma.
+  The filter is extracting yaw information that is not there.
+* **Position is overconfident** on case 11, mainly along LCI *y* (east). The
+  error wanders slowly, 0.4 m to 0.7 m over tens of seconds, against a sigma of
+  0.1 m. The GNSS NIS cannot show this, because the 1.5 m receiver noise
+  dominates the innovation covariance. A likely path is the yaw error: it
+  resolves Earth rate into the wrong axes, about :math:`\Omega \sin 14° \approx
+  1.8\times10^{-5}` rad/s of tilt rate, which leaks gravity into horizontal
+  position over the window. The wander is as large in calm air, so turbulence
+  is not the cause.
+* **Case 12 diverges.** At Mach 2 and 30 000 ft the BMP390 is below its rated
+  floor (``conversions_out_of_rating`` counts every sample), and with no GNSS
+  fix the filter takes its readings at face value: barometer NIS 91 against 1.
+  Rejecting them is innovation gating and sensor health (step 11). Without it,
+  the vertical channel and then attitude are pulled away. In the first 30 s the
+  filter is still conservative (position z rms 0.16).
+* The barometer NIS of 0.115 on case 11 is the conservative baro noise already
+  seen in the 20 s run.
+
+Judging these, and tuning against them (Aetherion's step 7), is the next item
+of step 10.
+
 Limits
 ------
 

@@ -684,11 +684,29 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       With `--gps-latency 0.3`: 392 updates applied by rewind, z rms
       0.98 / 0.84. Two runs give byte-identical estimates; the integration
       workflow checks that. Diagrams: `doc/gnc_navigation.rst`.
-- [ ] Seeded Monte Carlo batch over the hosts (`--seed`). Cost to plan for:
-      the autopilot cases run unpaced at about 27 minutes per 240 s case.
+- [x] Seeded Monte Carlo batch over the hosts (`--seed`) (2026-12-07):
+      `scripts/run_navigation_batch.py` flies `f16_trim_cosim --gnc` per seed
+      (cases 11 and 12; 13.x waits for `--gnc` in `f16_autopilot_cosim`),
+      `scripts/aggregate_navigation_batch.py` reads the runs into the Monte
+      Carlo ANEES against its chi-square band and the pooled NIS, and
+      `.github/workflows/step10-monte-carlo.yml` runs it on Linux (10 seeds of
+      200 s per job: 23 to 47 min). First batch, seeds 1-50, 200 s, W20 8 m/s,
+      second half: case 11 velocity consistent (ANEES 3.01, 91 % in band), GNSS
+      NIS 3.03 / 2.98; position (ANEES 14, mostly LCI y, 0.4-0.7 m slow wander
+      under a 0.1 m sigma) and yaw (sigma collapses to ~1 deg while the error
+      reaches 12-14 deg, in calm air too) overconfident; errors 0.39 m,
+      0.023 m/s, 2.5 deg rms. Case 12 diverges in every seed (baro NIS 91: the
+      BMP390 below its rated floor taken at face value with no GNSS and no
+      gating). Tables and reading: `doc/gnc_navigation.rst`, "Monte Carlo
+      batch". `compare_navigation.py`'s rotation log is now finite near
+      180 deg (it was dividing by sin of the angle).
 - [ ] Judge on the cases already named in `TODO.md`: case 11 baseline, case 12
       degraded mode, 13.3 and 13.4 for heading. Turbulence on. Yaw covariance
       growing on case 11 without a magnetometer is expected.
+      From the first batch: yaw false observability on case 11 (and the
+      position overconfidence it plausibly drives through Earth rate) goes to
+      Aetherion's step 7; case 12 needs innovation gating (step 11) before it
+      can be judged.
 
 ### Step 11 — Target timing and fault logic
 
