@@ -65,4 +65,45 @@ inline constexpr std::string_view kGpsLatencyKey = "gps_latency_s";
 inline constexpr std::string_view kRealtimeFactorKey = "realtime_factor";
 /// @}
 
+/// @name Initial truth state (sensor fusion step 10, a stand-in)
+/// Hemerion's own keys, not part of Aetherion's contract: the plant state at
+/// the start of the run, which the F-16 host appends to the sidecar and the
+/// flight computer initialises its navigation filter from. It stands in for
+/// the alignment step 11 brings -- until then the filter is told where it
+/// starts and how it is pointing. Geodetic position, NED velocity relative to
+/// the Earth, ZYX Euler angles body -> NED. Heading in particular comes from
+/// here and never from the GNSS course.
+/// @{
+inline constexpr std::string_view kInitTimeKey = "init_time_s";
+inline constexpr std::string_view kInitLatKey = "init_lat_deg";
+inline constexpr std::string_view kInitLonKey = "init_lon_deg";
+inline constexpr std::string_view kInitAltKey = "init_alt_m";
+inline constexpr std::string_view kInitVNorthKey = "init_v_north_m_s";
+inline constexpr std::string_view kInitVEastKey = "init_v_east_m_s";
+inline constexpr std::string_view kInitVDownKey = "init_v_down_m_s";
+inline constexpr std::string_view kInitYawKey = "init_yaw_rad";
+inline constexpr std::string_view kInitPitchKey = "init_pitch_rad";
+inline constexpr std::string_view kInitRollKey = "init_roll_rad";
+/// @}
+
+/// `nav_estimate.csv`, the flight computer's navigation estimate after each
+/// IMU sample, as it stood then (a later rewind does not rewrite it). State
+/// in the launch-centred inertial frame: attitude R_LB row-major, inertial
+/// velocity and position, then the gyro, accelerometer and barometer biases.
+/// The sigmas are the filter's own, in physical coordinates: world-frame
+/// attitude error, velocity, position, then the bias blocks.
+inline constexpr std::string_view kNavEstimateHeader = "t_s,r00,r01,r02,r10,r11,r12,r20,r21,r22,v_x_m_s,v_y_m_s,v_z_m_"
+                                                       "s,p_x_m,p_y_m,p_z_m,"
+                                                       "bg_x_rad_s,bg_y_rad_s,bg_z_rad_s,ba_x_m_s2,ba_y_m_s2,ba_z_m_s2,"
+                                                       "b_baro_m,"
+                                                       "sig_att_x_rad,sig_att_y_rad,sig_att_z_rad,sig_v_x_m_s,sig_v_y_"
+                                                       "m_s,sig_v_z_m_s,sig_p_x_m,sig_p_y_m,sig_p_z_m,"
+                                                       "sig_bg_x_rad_s,sig_bg_y_rad_s,sig_bg_z_rad_s,sig_ba_x_m_s2,sig_"
+                                                       "ba_y_m_s2,sig_ba_z_m_s2,sig_b_baro_m";
+
+/// `nav_updates.csv`, one row per measurement update, in the order the
+/// filter first applied them. `applied_at_s` minus `t_s` is how late the
+/// measurement was; `replayed_intervals` is the IMU intervals re-run for it.
+inline constexpr std::string_view kNavUpdatesHeader = "t_s,applied_at_s,kind,applied,rejected,nis,replayed_intervals";
+
 }  // namespace hemerion::examples::log_contract

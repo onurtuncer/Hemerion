@@ -1,0 +1,260 @@
+// ------------------------------------------------------------------------------
+// Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+//
+// SPDX-License-Identifier: GPL-3.0-only License-Filename: LICENSE
+// ------------------------------------------------------------------------------
+
+/// @file test_navigation_filter.cpp
+/// @brief NavigationFilter: the ordering it promises (navigation_filter.h) and its delayed-measurement handling.
+///
+/// The scenario is synthetic -- level flight at the check-case 11 trim point, a constant IMU reading at 100 Hz, GNSS
+/// at 5 Hz, a barometer at 25 Hz -- because what is tested is bookkeeping, not estimation quality: the same
+/// measurements must give the same estimate whether they arrive on time, late, or out of order, and that estimate must
+/// be the one a hand-written in-order sequence of predict / update calls gives.
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <numbers>
+#include <print>
+
+#include "hemerion/gnc/lci_frame.h"
+#include "hemerion/gnc/navigation_filter.h"
+#include "hemerion/gnc/sqrt_filter.h"
+
+namespace
+{
+using namespace hemerion::gnc;
+
+constexpr double kDeg = std::numbers::pi / 180.0;
+constexpr double kImuDt = 0.01;
+/// Failures so far (a function-local counter: no mutable global).
+int& fails()
+{
+  static int count = 0;
+  return count;
+}
+
+void check(bool ok, const char* what)
+{
+  if (!ok)
+  {
+    std::println(stderr, "FAIL: {}", what);
+    ++fails();
+  }
+}
+
+struct Setup
+{
+  LciFrame frame = LciFrame::fromGeodetic({ 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 }, 0.0);
+  etl::array<double, kNoiseDim> qc{};
+  SquareRootFilter::State x0{};
+  etl::array<double, kCovarianceUpperDim> P0{};
+
+  Setup()
+  {
+    constexpr std::array<double, 5> density = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
+    for (std::size_t i = 0; i < 12; ++i)
+      qc[i] = density[i / 3] * density[i / 3];
+    qc[12] = density[4] * density[4];
+    GeodeticState g;
+    g.position = { 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 };
+    g.v_ned = { 150.0, 0.0, 0.0 };
+    x0 = stateFromGeodetic(frame, g, 0.0);
+    P0 = initialCovarianceUpper(x0, InitialSigma{});
+  }
+};
+
+ImuReading imuAt(std::size_t k)
+{
+  ImuReading r;
+  r.t_s = static_cast<double>(k) * kImuDt;
+  // A slow turn and a level-flight specific force with a small wobble, so consecutive readings differ and the
+  // trapezoidal average matters.
+  const auto w = static_cast<float>(1e-3 * std::sin(0.3 * r.t_s));
+  r.gyro_rad_s = { w, 2e-3F, 1e-2F + w };
+  r.accel_m_s2 = { 0.05F + w, -0.02F, -9.79F - w };
+  return r;
+}
+
+GnssReading fixAt(double t)
+{
+  GnssReading f;
+  // About 150 m/s north, slightly off, so the update moves the state.
+  f.position = { (36.019167 + 150.0 * t / 111000.0) * kDeg, -75.674444 * kDeg, 3052.0 + 0.5 * std::sin(t) };
+  f.v_ned = { 150.3, 0.2, -0.1 };
+  f.hasVelocity = true;
+  f.horizontalSigma_m = 1.5;
+  f.verticalSigma_m = 3.0;
+  f.speedSigma_m_s = 0.2;
+  return f;
+}
+
+double maxStateDifference(const SquareRootFilter& a, const SquareRootFilter& b)
+{
+  double d = 0.0;
+  for (std::size_t i = 0; i < kStateDim; ++i)
+    d = std::fmax(d, std::fabs(static_cast<double>(a.state()[i]) - static_cast<double>(b.state()[i])));
+  for (std::size_t i = 0; i < kErrorDim * kErrorDim; ++i)
+    d = std::fmax(d, std::fabs(static_cast<double>(a.factor()[i]) - static_cast<double>(b.factor()[i])));
+  return d;
+}
+
+using Nav = NavigationFilter<64, 96, 64>;
+
+/// GNSS validity times: 0.2 s apart, off the IMU grid; barometer every 0.04 s, on it.
+constexpr double gnssTime(std::size_t i) { return 0.103 + 0.2 * static_cast<double>(i); }
+
+void testDelayedEqualsOnTime()
+{
+  const Setup s;
+  constexpr std::size_t n = 300;
+  // On time: each fix handed over before the IMU reaches it (held, applied in its interval). Late: the same fix
+  // handed over 0.17 s after its validity time (the window is 63 intervals). Both get the fixes whose delayed
+  // arrival falls inside the run.
+  Nav a;
+  Nav b;
+  check(a.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise a");
+  check(b.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise b");
+  constexpr std::size_t delay = 17;
+  std::size_t gA = 0;
+  std::size_t gB = 0;
+  const double lastFixTime = static_cast<double>(n - delay) * kImuDt;
+  for (std::size_t k = 1; k <= n; ++k)
+  {
+    const double t = static_cast<double>(k) * kImuDt;
+    while (gnssTime(gA) <= t + 1e-12 && gnssTime(gA) <= lastFixTime)
+    {
+      (void)a.addGnss(gnssTime(gA), fixAt(gnssTime(gA)));
+      ++gA;
+    }
+    if (k % 4 == 0)
+    {
+      (void)a.addBarometer(t, 69680.0 + static_cast<double>(k), 1.0F);
+      (void)b.addBarometer(t, 69680.0 + static_cast<double>(k), 1.0F);
+    }
+    a.addImu(imuAt(k));
+    b.addImu(imuAt(k));
+    while (gnssTime(gB) + static_cast<double>(delay) * kImuDt <= t + 1e-12)
+    {
+      check(b.addGnss(gnssTime(gB), fixAt(gnssTime(gB))) == FusionStatus::kApplied, "late fix applied");
+      ++gB;
+    }
+  }
+  check(gA == gB, "both runs got the same fixes");
+  check(gB > 10, "the late run got fixes");
+  // The same floating-point operations in the same order: bit-identical, not just close.
+  const double diff = maxStateDifference(a.filter(), b.filter());
+  if (diff != 0.0)
+    std::println(stderr, "delayed vs on-time: max difference {:.3g}", diff);
+  check(diff == 0.0, "delayed delivery gives the on-time estimate");
+  check(b.counters().rewinds == 2 * gB, "every late position and velocity counted as a rewind");
+  check(a.counters().rewinds == 0, "on-time run never rewinds");
+  check(a.counters().measurementsApplied == b.counters().measurementsApplied, "same number of updates");
+
+  // Each late update is reported once, with its delay.
+  bool sawLate = false;
+  for (const AppliedUpdate& u : b.appliedUpdates())
+  {
+    if (u.kind == MeasurementKind::kBarometer)
+      continue;
+    sawLate = true;
+    check(u.replayedIntervals == delay || u.replayedIntervals == delay + 1, "replayed intervals cover the delay");
+    check(u.appliedAtImu_s - u.t_s > 0.16 && u.appliedAtImu_s - u.t_s < 0.18, "applied-at time carries the delay");
+  }
+  check(sawLate, "late updates reported");
+}
+
+void testOrderMatchesManualSequence()
+{
+  const Setup s;
+  Nav nav;
+  check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise nav");
+  SquareRootFilter ref;
+  const etl::array<double, kFrameDim> frame = s.frame.packed();
+  check(ref.initialise(frame.data(), s.qc.data(), s.x0, s.P0.data()), "initialise ref");
+
+  // Interval (0, 0.01]: first reading alone. A fix at 0.004 splits it; a baro exactly at 0.01 ends it.
+  // Interval (0.01, 0.02]: average of readings 1 and 2, no measurement.
+  const GnssReading fix = fixAt(0.004);
+  (void)nav.addGnss(0.004, fix);
+  (void)nav.addBarometer(0.01, 69700.0, 1.0F);
+  nav.addImu(imuAt(1));
+  nav.addImu(imuAt(2));
+
+  const ImuReading r1 = imuAt(1);
+  const ImuReading r2 = imuAt(2);
+  check(ref.predict(r1.gyro_rad_s.data(), r1.accel_m_s2.data(), 0.004F), "ref predict 1");
+  const LciMeasurement p = gnssPositionMeasurement(s.frame, fix, 0.004);
+  const LciMeasurement v = gnssVelocityMeasurement(s.frame, fix, 0.004);
+  (void)ref.updateGnssPosition(p.y.data(), p.cov.data());
+  (void)ref.updateGnssVelocity(v.y.data(), v.cov.data());
+  check(ref.predict(r1.gyro_rad_s.data(), r1.accel_m_s2.data(), static_cast<float>(0.01 - 0.004)), "ref predict 2");
+  (void)ref.updateBarometer(static_cast<float>(pressureAltitude_m(69700.0)), 1.0F);
+  etl::array<float, 3> g{};
+  etl::array<float, 3> a{};
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    g[i] = 0.5F * (r1.gyro_rad_s[i] + r2.gyro_rad_s[i]);
+    a[i] = 0.5F * (r1.accel_m_s2[i] + r2.accel_m_s2[i]);
+  }
+  check(ref.predict(g.data(), a.data(), static_cast<float>(0.02 - 0.01)), "ref predict 3");
+
+  const double diff = maxStateDifference(nav.filter(), ref);
+  if (diff != 0.0)
+    std::println(stderr, "navigation filter vs manual sequence: max difference {:.3g}", diff);
+  check(diff == 0.0, "the filter's order is the documented one");
+  check(nav.counters().measurementsApplied == 3, "three updates applied");
+  check(nav.appliedUpdates().size() == 3 && nav.appliedUpdates()[0].kind == MeasurementKind::kGnssPosition &&
+            nav.appliedUpdates()[1].kind == MeasurementKind::kGnssVelocity &&
+            nav.appliedUpdates()[2].kind == MeasurementKind::kBarometer,
+        "position, then velocity, then barometer");
+}
+
+void testWindowAndRefusals()
+{
+  const Setup s;
+  NavigationFilter<8, 4, 8> nav;
+  check(nav.addBarometer(0.1, 70000.0, 1.0F) == FusionStatus::kNotStarted, "not started");
+  check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise");
+  check(nav.addBarometer(0.0, 70000.0, 1.0F) == FusionStatus::kTooOld, "at the initial time: too old");
+  // A sample at the initial time is adopted as the first interval's left reading, not skipped as out of order.
+  nav.addImu(imuAt(0));
+  check(nav.counters().imuSamples == 1 && nav.counters().imuOutOfOrder == 0, "sample at t0 adopted");
+  for (std::size_t k = 1; k <= 20; ++k)
+    nav.addImu(imuAt(k));
+  // Snapshots now hold t = 0.13 .. 0.20.
+  check(nav.addBarometer(0.13, 70000.0, 1.0F) == FusionStatus::kTooOld, "at the oldest snapshot: too old");
+  check(nav.addBarometer(0.135, 70000.0, 1.0F) == FusionStatus::kApplied, "inside the window: applied");
+  check(nav.counters().rewinds == 1 && nav.counters().replayedIntervals == 7, "rewound over the whole window");
+  check(nav.addBarometer(0.5, 70000.0, 1.0F) == FusionStatus::kPending, "ahead of the IMU: pending");
+  nav.addImu(imuAt(21));
+  check(nav.counters().measurementsApplied == 1, "pending not applied before the IMU reaches it");
+  for (std::size_t k = 22; k <= 50; ++k)
+    nav.addImu(imuAt(k));
+  check(nav.counters().measurementsApplied == 2, "pending applied when the IMU reached it");
+
+  // Out-of-order IMU is skipped and counted.
+  nav.addImu(imuAt(40));
+  check(nav.counters().imuOutOfOrder == 1, "out-of-order IMU counted");
+  check(nav.time() == imuAt(50).t_s, "time unchanged by a stale sample");
+
+  // The measurement buffer (4): the one at 0.5 s is still inside the window (snapshots 0.43 .. 0.50), so it is
+  // kept for a rewind; three ahead of the IMU fill the rest.
+  for (std::size_t i = 0; i < 3; ++i)
+    check(nav.addBarometer(1.0 + 0.1 * static_cast<double>(i), 70000.0, 1.0F) == FusionStatus::kPending, "fill");
+  check(nav.addBarometer(2.0, 70000.0, 1.0F) == FusionStatus::kBufferFull, "buffer full");
+  check(nav.counters().measurementsTooOld == 2 && nav.counters().measurementsBufferFull == 1, "refusals counted");
+}
+
+}  // namespace
+
+int main()
+{
+  testDelayedEqualsOnTime();
+  testOrderMatchesManualSequence();
+  testWindowAndRefusals();
+  std::println("{} failures", fails());
+  return fails() == 0 ? 0 : 1;
+}

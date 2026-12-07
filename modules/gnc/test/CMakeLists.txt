@@ -15,6 +15,17 @@ target_compile_definitions(test_hemerion_gnc_replay PRIVATE HEMERION_GNC_GOLDEN_
 add_test(NAME gnc.replay_equivalence COMMAND test_hemerion_gnc_replay)
 set_tests_properties(gnc.replay_equivalence PROPERTIES LABELS "unit")
 
+# Step 10: the measurement preprocessing against Aetherion's values, and the delayed-measurement handling.
+add_executable(test_hemerion_gnc_conversions test_gnc_conversions.cpp)
+target_link_libraries(test_hemerion_gnc_conversions PRIVATE hemerion_gnc)
+add_test(NAME gnc.conversions COMMAND test_hemerion_gnc_conversions)
+set_tests_properties(gnc.conversions PROPERTIES LABELS "unit")
+
+add_executable(test_hemerion_gnc_navigation test_navigation_filter.cpp)
+target_link_libraries(test_hemerion_gnc_navigation PRIVATE hemerion_gnc)
+add_test(NAME gnc.navigation_filter COMMAND test_hemerion_gnc_navigation)
+set_tests_properties(gnc.navigation_filter PROPERTIES LABELS "unit")
+
 # The contract's other half: a golden file whose hash differs from the compiled-in one is refused, not replayed. The
 # copy is made at configure time with the last hex digit changed; the test passes only if the binary says it refused.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/nav-baro-gnss16_right-invariant.txt" _golden)
