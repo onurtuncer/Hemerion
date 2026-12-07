@@ -136,6 +136,26 @@ void UdpReceiver::reset() noexcept
   }
 }
 
+std::uint16_t UdpReceiver::local_port() const
+{
+  if (handle_ == kInvalidHandle)
+  {
+    return 0;
+  }
+  sockaddr_in bound{};
+#if defined(_WIN32)
+  int length = sizeof(bound);
+  if (getsockname(to_native(handle_), reinterpret_cast<sockaddr*>(&bound), &length) != 0)  // NOLINT(*-reinterpret-cast)
+#else
+  socklen_t length = sizeof(bound);
+  if (getsockname(handle_, reinterpret_cast<sockaddr*>(&bound), &length) != 0)  // NOLINT(*-reinterpret-cast)
+#endif
+  {
+    return 0;
+  }
+  return ntohs(bound.sin_port);
+}
+
 std::optional<std::size_t> UdpReceiver::receive(void* buffer,
                                                 std::size_t buffer_size,
                                                 std::chrono::milliseconds timeout) const

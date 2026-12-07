@@ -14,6 +14,12 @@ target_link_libraries(test_hemerion_udp_bridge_socket PRIVATE hemerion_udp_bridg
 add_executable(test_hemerion_udp_bridge_bridge test_udp_bridge.cpp)
 target_link_libraries(test_hemerion_udp_bridge_bridge PRIVATE hemerion_udp_bridge hemerion_test_support)
 
+add_executable(test_hemerion_udp_bridge_receiver test_udp_receiver.cpp)
+target_link_libraries(test_hemerion_udp_bridge_receiver PRIVATE hemerion_udp_bridge hemerion_test_support)
+
+add_test(NAME udp_bridge.receiver COMMAND test_hemerion_udp_bridge_receiver)
+set_tests_properties(udp_bridge.receiver PROPERTIES LABELS "unit")
+
 add_test(NAME udp_bridge.socket COMMAND test_hemerion_udp_bridge_socket)
 set_tests_properties(udp_bridge.socket PROPERTIES LABELS "unit")
 

@@ -47,6 +47,11 @@ public:
   /// Closes the socket if still owned.
   ~UdpReceiver();
 
+  /// @brief The port the socket is bound to: the OS-assigned one when create() was given port 0.
+  ///
+  /// @return The bound port, or 0 for a moved-from receiver.
+  [[nodiscard]] std::uint16_t local_port() const;
+
   /// @brief Blocks until a datagram arrives or `timeout` elapses.
   ///
   /// @param buffer      Destination for the datagram payload.
