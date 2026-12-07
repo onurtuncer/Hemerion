@@ -57,7 +57,8 @@ def write_run(root: Path, seed: int, sigma_scale: float, rng: np.random.Generato
 def aggregate(root: Path, *extra: str) -> tuple[int, str, Path]:
     out = root / "out"
     result = subprocess.run([sys.executable, str(SCRIPTS / "aggregate_navigation_batch.py"), str(root),
-                             "--csv", str(out / "summary.csv"), "--anees-csv", str(out / "anees.csv"), *extra],
+                             "--csv", str(out / "summary.csv"), "--anees-csv", str(out / "anees.csv"),
+                             "--json", str(out / "report.json"), *extra],
                             capture_output=True, text=True, check=False)
     return result.returncode, result.stdout, out
 
@@ -86,13 +87,22 @@ class MonteCarloConsistency(unittest.TestCase):
             code, markdown, out = aggregate(root, "--from-s", "0")
             self.assertEqual(code, 0, markdown)
             self.assertIn("30 of 30 runs", markdown)
-            for block in ("position", "velocity", "attitude"):
+            # Each block's ANEES sits at its number of axes, inside its own band.
+            for block, axes in (("position", 3), ("velocity", 3), ("attitude", 3), ("tilt", 2), ("yaw", 1)):
                 cells = consistency_row(markdown, block)
-                self.assertAlmostEqual(float(cells[1]), 3.0, delta=0.15)
-                self.assertGreater(float(cells[4].rstrip(" %")), 88.0)
+                self.assertEqual(int(cells[1]), axes)
+                self.assertAlmostEqual(float(cells[3]), float(axes), delta=0.06 * axes)
+                self.assertGreater(float(cells[6].rstrip(" %")), 88.0)
             with (out / "anees.csv").open(encoding="utf-8") as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual(len(rows), SAMPLES)
+            report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["runs_ok"], 30)
+            self.assertEqual(report["cases"], ["11"])
+            low, high = agg.anees_band(1, 30)
+            self.assertAlmostEqual(report["consistency"]["yaw"]["band_low"], low)
+            self.assertAlmostEqual(report["consistency"]["yaw"]["band_high"], high)
+            self.assertIn("tilt_rms", report["figures"])
 
     def test_inflated_sigmas_fall_below(self):
         rng = np.random.default_rng(8)
@@ -102,8 +112,8 @@ class MonteCarloConsistency(unittest.TestCase):
                 write_run(root, seed, 3.0, rng)
             _, markdown, _ = aggregate(root)
             cells = consistency_row(markdown, "attitude")
-            self.assertAlmostEqual(float(cells[1]), 3.0 / 9.0, delta=0.05)
-            self.assertEqual(cells[5], "100.0 %")  # every sample below the band
+            self.assertAlmostEqual(float(cells[3]), 3.0 / 9.0, delta=0.05)
+            self.assertEqual(cells[7], "100.0 %")  # every sample below the band
 
     def test_a_failed_seed_is_named_and_strict_fails(self):
         rng = np.random.default_rng(9)

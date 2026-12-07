@@ -1,17 +1,20 @@
 name: Step 10 Monte Carlo (gnc.fmu over seeds)
 
-# Sensor fusion step 10's seeded Monte Carlo batch: the flight computer as an
-# FMU (hemerion_gnc_fmu.fmu, f16_trim_cosim --gnc) flown over many seeds of a
-# NESC check-case, with turbulence, and judged as an ensemble -- the ANEES of
-# position, velocity and attitude against its chi-square band, the pooled NIS
-# per measurement, and the errors in metres over the seeds.
+# Sensor fusion step 10's seeded Monte Carlo batch and its verdict: the flight
+# computer as an FMU (hemerion_gnc_fmu.fmu, --gnc) flown over many seeds of the
+# NESC check-cases, with turbulence, and judged as an ensemble -- the ANEES of
+# position, velocity, tilt and yaw against its chi-square band, the pooled NIS
+# per measurement and the errors over the seeds, measured from 10 s on, then
+# each case's criteria (scripts/judge_navigation.py). The verdict is reported,
+# not enforced: a failing case does not fail the run.
 #
 # gnc.fmu runs in lockstep, so the runs are unpaced (--rtf 0) and a seed's
 # result is a function of the seed alone. On a hosted runner 10 seeds of a
 # 200 s window took 23 to 47 min (0.7 to 1.4 s of wall time per simulated
-# second; first batch, 2026-12-07). Cases 11 (baseline) and 12 (degraded mode: no GNSS fix,
-# barometer below its rated floor); 13.x fly f16_autopilot_cosim, which does
-# not take --gnc yet.
+# second; first batch, 2026-12-07). The cases judged: 11 (baseline), 12
+# (degraded mode: no GNSS fix, barometer below its rated floor), both through
+# f16_trim_cosim, and 13.3 (heading change) and 13.4 (lateral offset) through
+# f16_autopilot_cosim. 13.1 and 13.2 fly too, without criteria.
 #
 # Seed convention (step7-log-batch.yml's): seed N is the host's --seed N and,
 # with turbulence, --turbulence-seed N, so the same seed in both batches is the
@@ -32,21 +35,21 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 # (scripts/aggregate_navigation_batch.py): job summary and artifacts.
 #
 #   gh workflow run step10-monte-carlo.yml --ref <branch> \
-#     -f cases=11,12 -f seeds=1-50 -f turbulence=8 -f seeds_per_job=10
+#     -f cases=11,12,13.3,13.4 -f seeds=1-20 -f turbulence=8 -f seeds_per_job=5
 
 on:
   workflow_dispatch:
     inputs:
       cases:
-        description: "NESC check-cases, comma-separated: 11, 12"
+        description: "NESC check-cases, comma-separated: 11, 12, 13.1, 13.2, 13.3, 13.4 (judged: 11, 12, 13.3, 13.4)"
         type: string
-        default: "11,12"
+        default: "11,12,13.3,13.4"
       seeds:
         description: "Seeds: a range and/or a list, e.g. 1-50 or 1,3,5-8 (positive; at most 500 per case)"
         type: string
         default: "1-50"
       duration_s:
-        description: "Simulated seconds per run (1 to 1800). Blank: each case's window (200 s)"
+        description: "Simulated seconds per run (1 to 1800). Blank: each case's window (200 s; 13.x 60 or 240 s)"
         type: string
         default: ""
       turbulence:
@@ -86,7 +89,7 @@ jobs:
         id: inputs
         env:
           # The fallbacks are the dispatch defaults, for a run with no inputs (any other trigger).
-          IN_CASES: ${{ inputs.cases || '11,12' }}
+          IN_CASES: ${{ inputs.cases || '11,12,13.3,13.4' }}
           IN_SEEDS: ${{ inputs.seeds || '1-50' }}
           IN_DURATION: ${{ inputs.duration_s }}
           IN_TURBULENCE: ${{ inputs.turbulence || '8' }}
@@ -198,15 +201,23 @@ jobs:
           cat ../aetherion-install/BUILDINFO.txt
           cmake --preset=examples-native 2>&1 | tee configure.log
           grep -q "f16_trim_ecos: Aetherion build is the pinned $PIN_COMMIT" configure.log
+          grep -q "f16_autopilot_ecos: Aetherion build is the pinned $PIN_COMMIT" configure.log
 
-      - name: Build the host and gnc.fmu
+      # 11 and 12 fly f16_trim_cosim, 13.x f16_autopilot_cosim.
+      - name: Build the case's host and gnc.fmu
         working-directory: hemerion
-        run: cmake --build build/examples-native --target f16_trim_cosim hemerion_gnc_fmu_fmi2
+        run: |
+          case "$CASE" in
+            13.*) host=f16_autopilot_cosim ;;
+            *) host=f16_trim_cosim ;;
+          esac
+          cmake --build build/examples-native --target "$host" hemerion_gnc_fmu_fmi2
 
       - name: Fly the seeds
         run: |
           python3 hemerion/scripts/run_navigation_batch.py \
             --bin hemerion/build/examples-native/examples/f16_trim_ecos \
+            --autopilot-bin hemerion/build/examples-native/examples/f16_autopilot_ecos \
             --case "$CASE" --seeds "$SEEDS" --stop "$DURATION_S" --turbulence "$TURBULENCE" \
             --out "$OUT"
 
@@ -244,7 +255,7 @@ jobs:
           if-no-files-found: error
 
   aggregate:
-    name: table per case over seeds
+    name: table per case over seeds, and the verdict
     needs: [plan, fly]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-24.04
@@ -265,6 +276,7 @@ jobs:
           merge-multiple: false
 
       # The aggregation finds runs by their run.json at any depth, so a lone artifact extracted flat is read too.
+      # From 10 s on: past the first convergence, through the manoeuvres (13.3 turns at 15 s, 13.4 steps at 20 s).
       - name: Aggregate per case
         env:
           CASE_LIST: ${{ needs.plan.outputs.cases }}
@@ -282,14 +294,29 @@ jobs:
               status=1
               continue
             fi
-            python3 hemerion/scripts/aggregate_navigation_batch.py "${runs[@]}" \
+            python3 hemerion/scripts/aggregate_navigation_batch.py "${runs[@]}" --from-s 10 \
               --title "Step 10 Monte Carlo: case $c, $TITLE_TAIL" \
+              --json "step10-summary/step10_case${c}.json" \
               --markdown "step10-summary/step10_case${c}_summary.md" \
               --csv "step10-summary/step10_case${c}_runs.csv" \
               --anees-csv "step10-summary/step10_case${c}_anees.csv" || status=1
             cat "step10-summary/step10_case${c}_summary.md" >> "$GITHUB_STEP_SUMMARY" || true
           done
           exit $status
+
+      # Reported, not enforced: a failing case does not fail the run (the batch's product is the numbers).
+      - name: Judge the cases that have criteria
+        if: always()
+        run: |
+          mapfile -t reports < <(find step10-summary -name 'step10_case*.json' \
+            | grep -E 'step10_case(11|12|13\.3|13\.4)\.json$' | sort)
+          if [ "${#reports[@]}" -eq 0 ]; then
+            echo "No judged case in this batch (criteria exist for 11, 12, 13.3 and 13.4)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 hemerion/scripts/judge_navigation.py "${reports[@]}" \
+            --markdown step10-summary/verdict.md --json step10-summary/verdict.json
+          cat step10-summary/verdict.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the tables
         if: always()

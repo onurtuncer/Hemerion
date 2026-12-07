@@ -95,6 +95,7 @@
 #include "Hemerion/imu/imu_types.h"
 
 #include "environment.hpp"
+#include "gnc_fmu_host.hpp"
 #include "pacing.hpp"
 #include "log_contract.hpp"
 
@@ -110,6 +111,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <numbers>
 #include <stdexcept>
 #include <span>
@@ -209,6 +211,11 @@ struct Options
   std::filesystem::path baro_fmu = HEMERION_BMP390_FMU_PATH;
   std::filesystem::path mag_fmu = HEMERION_MMC5983MA_FMU_PATH;
   std::filesystem::path csv_path = "results/f16_truth.csv";
+  // --gnc: the flight computer as an FMU (modules/gnc/fmu, examples/common/gnc_fmu_host.hpp), the bus master in
+  // place of a separate f16_flight_computer, as in f16_trim_cosim. Its estimate goes to nav_csv_path.
+  bool gnc = false;
+  std::filesystem::path gnc_fmu = HEMERION_GNC_FMU_PATH;
+  std::filesystem::path nav_csv_path = "results/nav_estimate.csv";
   std::string check_case = "13.1";
   // Per-case default (the longest published reference window); --stop overrides.
   double stop_s = 60.0;
@@ -366,6 +373,7 @@ void print_usage()
                "                           [--gps-velocity doppler|speed-course]\n"
                "                           [--wind <n,e,d>] [--turbulence <w20>] [--atmosphere <dT,dP>]\n"
                "                           [--stop <s>] [--step <s>] [--csv <file>] [--rtf <x>]\n"
+               "                           [--gnc [--gnc-fmu <file>] [--nav-csv <file>]]\n"
                "\n"
                "  --case      NASA TM-2015-218675 closed-loop check-case (default 13.1):\n"
                "                13.1 = +100 ft altitude step at t=5 s        (60 s window)\n"
@@ -425,7 +433,12 @@ void print_usage()
                "  --step      base communication step [s] (default 0.01; this is the closed\n"
                "              loop's sample period AND its transport delay -- see the file header)\n"
                "  --csv       plant truth output CSV (default results/f16_truth.csv)\n"
-               "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n";
+               "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n"
+               "  --gnc       load hemerion_gnc_fmu.fmu as the bus master instead of waiting for f16_flight_computer:\n"
+               "              the same drivers and filter in lockstep, the estimate to --nav-csv (default\n"
+               "              results/nav_estimate.csv); the magnetometer is not driven. Do not start the\n"
+               "              flight computer as well.\n"
+               "  --gnc-fmu   path to the packaged hemerion_gnc_fmu.fmu (default: build-tree artifact)\n";
 }
 
 struct ValueOption
@@ -434,7 +447,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 30> kValueOptions = { {
+constexpr std::array<ValueOption, 32> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -524,6 +537,8 @@ constexpr std::array<ValueOption, 30> kValueOptions = { {
     { "--step", [](Options& o, const char* v) { o.step_s = std::stod(v); } },
     { "--csv", [](Options& o, const char* v) { o.csv_path = v; } },
     { "--rtf", [](Options& o, const char* v) { o.realtime_factor = std::stod(v); } },
+    { "--gnc-fmu", [](Options& o, const char* v) { o.gnc_fmu = v; } },
+    { "--nav-csv", [](Options& o, const char* v) { o.nav_csv_path = v; } },
     { "--bring-up-timeout", [](Options& o, const char* v) { o.bring_up_timeout_s = std::stod(v); } },
     // Position only -- kept for the same reason the trim example has it (a
     // standalone comparison needs the standalone's five-decimal rounding).
@@ -574,6 +589,11 @@ bool parse_args(int argc, char** argv, Options& options)
     if (arg == "--no-cocom")
     {
       options.cocom_limits = false;
+      continue;
+    }
+    if (arg == "--gnc")
+    {
+      options.gnc = true;
       continue;
     }
     const auto option = std::ranges::find(kValueOptions, std::string_view(arg), &ValueOption::name);
@@ -723,11 +743,16 @@ void write_run_config(const std::filesystem::path& csv_path,
       << "turbulence_w20_mps=" << options.turbulence_w20_mps << "\n"
       << "turbulence_seed=" << options.turbulence_seed << "\n"
       << "atmosphere_deltaT_K=" << options.atmosphere_delta_t_k << "\n"
-      << "atmosphere_deltaP_sl_Pa=" << options.atmosphere_delta_p_pa << "\n"
-      << log_contract::kLat0Key << '=' << options.lat0_deg << "\n"
+      << "atmosphere_deltaP_sl_Pa=" << options.atmosphere_delta_p_pa
+      << "\n"
+      // The frame origin at full precision, as f16_trim_cosim writes it: six significant digits put it on an 11 m
+      // grid (36.0192 / -75.6744 is 5.4 m from the trim point), and the GNC FMU, Aetherion's replay and
+      // compare_navigation.py must all build the same frame.
+      << std::setprecision(std::numeric_limits<double>::max_digits10) << log_contract::kLat0Key << '='
+      << options.lat0_deg << "\n"
       << log_contract::kLon0Key << '=' << options.lon0_deg << "\n"
       << log_contract::kAlt0FtKey << '=' << options.alt0_ft << "\n"
-      << "vt0_fps=" << options.vt0_fps << "\n"
+      << std::setprecision(6) << "vt0_fps=" << options.vt0_fps << "\n"
       << "heading0_deg=" << options.heading0_deg << "\n"
       << "roll0_deg=" << options.roll0_deg << "\n"
       << "step_s=" << options.step_s << "\n"
@@ -805,7 +830,8 @@ int main(int argc, char** argv)
                                      std::pair{ "gps", options.gps_fmu },
                                      std::pair{ "imu", options.imu_fmu },
                                      std::pair{ "baro", options.baro_fmu },
-                                     std::pair{ "mag", options.mag_fmu } })
+                                     std::pair{ "mag", options.mag_fmu },
+                                     std::pair{ "gnc", options.gnc ? options.gnc_fmu : options.mag_fmu } })
   {
     if (path.empty() || !std::filesystem::exists(path))
     {
@@ -836,6 +862,11 @@ int main(int argc, char** argv)
     ss.add_model("imu", options.imu_fmu.string());
     ss.add_model("baro", options.baro_fmu.string());
     ss.add_model("mag", options.mag_fmu.string());
+    if (options.gnc)
+    {
+      // Last, and stepped last (see the algorithm below), with the plant's state on its init_* inputs.
+      hemerion::examples::add_gnc_model(ss, options.gnc_fmu);
+    }
 
     // ---- truth -> sensors: identical to the trim example ----
     ss.make_connection<double>("f16::out.lat_deg", "gps::latitude_deg");
@@ -922,7 +953,18 @@ int main(int argc, char** argv)
     // sample streams depend on the seed alone (part_bring_up.h).
     trim_point["imu::bring_up_timeout_s"] = options.bring_up_timeout_s;
     trim_point["baro::bring_up_timeout_s"] = options.bring_up_timeout_s;
-    trim_point["mag::bring_up_timeout_s"] = options.bring_up_timeout_s;
+    // The GNC FMU does not drive the magnetometer, so nothing would bring it up.
+    trim_point["mag::bring_up_timeout_s"] = options.gnc ? 0.0 : options.bring_up_timeout_s;
+    if (options.gnc)
+    {
+      // The frame origin the sidecar records (write_run_config), at the same full precision.
+      hemerion::examples::set_gnc_parameters(trim_point,
+                                             options.lat0_deg,
+                                             options.lon0_deg,
+                                             options.alt0_ft * kFeetToMetres,
+                                             options.gps_period_s,
+                                             options.imu_range);
+    }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;
     trim_point["gps::speed_noise_mps"] = receiver.speed_noise_mps;
@@ -982,7 +1024,9 @@ int main(int argc, char** argv)
     trim_point["ap::cmd.latOffset_ft"] = 0.0;
     ss.add_parameter_set("trimPoint", trim_point);
 
-    const auto sim = ss.load(std::make_unique<ecos::fixed_step_algorithm>(options.step_s));
+    // In parallel by default; with the GNC FMU in the order the models were added, so the bus master reads each
+    // part after the part has produced that step's samples and the run is a function of the seed alone.
+    const auto sim = ss.load(std::make_unique<ecos::fixed_step_algorithm>(options.step_s, !options.gnc));
     sim->init("trimPoint");
 
     auto* altitude = sim->get_real_property("f16::out.alt_m");
@@ -1147,6 +1191,11 @@ int main(int argc, char** argv)
     };
     write_mag_field();
     truth_log.write_row(sim->iterations(), sim->time());  // the state at t = 0
+    std::optional<hemerion::examples::NavLogger> nav_log;
+    if (options.gnc)
+    {
+      nav_log.emplace(options.nav_csv_path, *sim);
+    }
     while (sim->time() < options.stop_s)
     {
       sim->step();
@@ -1161,6 +1210,10 @@ int main(int argc, char** argv)
       write_commands(sim->time());
 
       truth_log.write_row(sim->iterations(), sim->time());
+      if (nav_log)
+      {
+        nav_log->write_row();
+      }
 
       if (++print_counter % print_period == 0)
       {
@@ -1182,6 +1235,10 @@ int main(int argc, char** argv)
     // zero is that result stated rather than assumed.
     const int baro_conversions = sim->get_int_property("baro::conversions")->get_value();
     const int baro_out_of_rating = sim->get_int_property("baro::conversions_out_of_rating")->get_value();
+    if (options.gnc)
+    {
+      hemerion::examples::write_gnc_summary(*sim, options.nav_csv_path);
+    }
 
     // The response summary: every commanded quantity's final value beside
     // its command, whichever one this case stepped. The verifier judges
@@ -1196,6 +1253,7 @@ int main(int argc, char** argv)
       sim->get_int_property("imu::ready_at_start")->get_value(),
       sim->get_int_property("baro::ready_at_start")->get_value(),
       sim->get_int_property("mag::ready_at_start")->get_value(),
+      !options.gnc,  // the gnc.fmu does not bring the magnetometer up
     };
 
     sim->terminate();

@@ -111,6 +111,7 @@
 #include "Hemerion/imu/imu_types.h"
 
 #include "environment.hpp"
+#include "gnc_fmu_host.hpp"
 #include "pacing.hpp"
 #include "log_contract.hpp"
 
@@ -945,125 +946,6 @@ private:
   std::vector<ecos::property_t<bool>*> bools_;
 };
 
-/// @brief The GNC FMU's estimate, written as nav_estimate.csv.
-///
-/// The FMU names its state and sigma outputs after the columns of
-/// log_contract::kNavEstimateHeader, so this writes the same file the
-/// separate flight computer writes with --nav-config, and
-/// compare_navigation.py reads either. A row is written only when the
-/// estimate's time moved: the estimate is per IMU sample, a step may carry
-/// none.
-class NavLogger
-{
-public:
-  NavLogger(const std::filesystem::path& path, const ecos::simulation& sim)
-  {
-    if (path.has_parent_path())
-    {
-      std::filesystem::create_directories(path.parent_path());
-    }
-    out_.open(path);
-    if (!out_)
-    {
-      throw std::runtime_error("cannot open " + path.string() + " for writing");
-    }
-    out_ << log_contract::kNavEstimateHeader << '\n' << std::setprecision(10);
-    const std::string header(log_contract::kNavEstimateHeader);
-    std::size_t begin = 0;
-    while (begin <= header.size())
-    {
-      const std::size_t end = std::min(header.find(',', begin), header.size());
-      const std::string column = header.substr(begin, end - begin);
-      const std::string name = "gnc::" + (column == "t_s" ? std::string("nav_time_s") : column);
-      auto* property = sim.get_real_property(name.c_str());
-      if (property == nullptr)
-      {
-        throw std::runtime_error("the GNC FMU has no output " + name);
-      }
-      columns_.push_back(property);
-      begin = end + 1;
-    }
-  }
-
-  /// Appends the estimate if it moved since the last row.
-  void write_row()
-  {
-    const double t = columns_.front()->get_value();
-    if (!(t > last_time_s_))
-    {
-      return;
-    }
-    last_time_s_ = t;
-    const char* separator = "";
-    for (const auto* property : columns_)
-    {
-      out_ << separator << property->get_value();
-      separator = ",";
-    }
-    out_ << '\n';
-  }
-
-private:
-  std::ofstream out_;
-  std::vector<ecos::property_t<double>*> columns_;
-  double last_time_s_ = -std::numeric_limits<double>::infinity();
-};
-
-/// The GNC FMU's counters, for the console and, as key=value lines, in
-/// nav_summary.txt beside the estimate: the FMU keeps no per-update log, so
-/// this is where scripts/run_navigation_batch.py reads the NIS means from.
-void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path& nav_csv)
-{
-  const auto count = [&sim](const char* name) { return sim.get_int_property(name)->get_value(); };
-  const auto real = [&sim](const char* name) { return sim.get_real_property(name)->get_value(); };
-  const std::filesystem::path summary_path = nav_csv.parent_path() / "nav_summary.txt";
-  std::ofstream summary(summary_path);
-  if (!summary)
-  {
-    throw std::runtime_error("cannot open " + summary_path.string() + " for writing");
-  }
-  summary << std::setprecision(10);
-  for (const std::string name : { "imu_samples",
-                                  "gnss_fixes",
-                                  "baro_samples",
-                                  "updates_applied",
-                                  "updates_rejected",
-                                  "updates_too_old",
-                                  "rewinds" })
-  {
-    summary << name << '=' << count(("gnc::" + name).c_str()) << '\n';
-  }
-  for (const std::string name :
-       { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro" })
-  {
-    summary << name << '=' << real(("gnc::" + name).c_str()) << '\n';
-  }
-  std::cout << "[cosim] gnc: " << count("gnc::imu_samples") << " IMU samples, " << count("gnc::gnss_fixes")
-            << " 3D fixes, " << count("gnc::baro_samples") << " baro conversions; " << count("gnc::updates_applied")
-            << " updates applied, " << count("gnc::updates_rejected") << " refused, " << count("gnc::updates_too_old")
-            << " too old, " << count("gnc::rewinds") << " by rewind (latest by " << real("gnc::gnss_delay_max_s")
-            << " s)\n"
-            << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
-            << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro") << " (1)\n"
-            << "[cosim] gnc: estimate written to " << nav_csv.string() << ", counters to " << summary_path.string()
-            << "\n";
-}
-
-/// The gyro full scale in deg/s, as the GNC FMU's imu_range_dps parameter takes it.
-int imu_range_dps(hemerion::sensors::imu::ImuRange range)
-{
-  switch (range)
-  {
-    case hemerion::sensors::imu::ImuRange::k250DpsPm16G:
-      return 250;
-    case hemerion::sensors::imu::ImuRange::k500DpsPm16G:
-      return 500;
-    case hemerion::sensors::imu::ImuRange::k2000DpsPm40G:
-      break;
-  }
-  return 2000;
-}
-
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1115,21 +997,8 @@ int main(int argc, char** argv)
     {
       // Last, and stepped last (see the algorithm below): it attaches to the parts' buses in its own
       // exit_initialisation_mode, after theirs has created them, and each step reads what they produced in it.
-      ss.add_model("gnc", options.gnc_fmu.string());
-      // The initial state hand-over: the plant's state, read by the FMU once at initialisation and never again --
-      // the stand-in for alignment (step 11). Heading comes from here, never from the GNSS course.
-      for (const auto& [from, to] : { std::pair{ "f16::out.lat_deg", "gnc::init_lat_deg" },
-                                      std::pair{ "f16::out.lon_deg", "gnc::init_lon_deg" },
-                                      std::pair{ "f16::out.alt_m", "gnc::init_alt_m" },
-                                      std::pair{ "f16::out.v_north_m_s", "gnc::init_v_north_m_s" },
-                                      std::pair{ "f16::out.v_east_m_s", "gnc::init_v_east_m_s" },
-                                      std::pair{ "f16::out.v_down_m_s", "gnc::init_v_down_m_s" },
-                                      std::pair{ "f16::out.yaw_rad", "gnc::init_yaw_rad" },
-                                      std::pair{ "f16::out.pitch_rad", "gnc::init_pitch_rad" },
-                                      std::pair{ "f16::out.roll_rad", "gnc::init_roll_rad" } })
-      {
-        ss.make_connection<double>(from, to);
-      }
+      // With the plant's state on its init_* inputs: the stand-in for alignment (step 11).
+      hemerion::examples::add_gnc_model(ss, options.gnc_fmu);
     }
 
     // Geodetic position needs no modifier: Aetherion >= 0.13.0 publishes
@@ -1250,11 +1119,12 @@ int main(int argc, char** argv)
     if (options.gnc)
     {
       // The frame origin the sidecar records (write_run_config), at the same full precision.
-      trim_point["gnc::lat0_deg"] = options.lat0_deg;
-      trim_point["gnc::lon0_deg"] = options.lon0_deg;
-      trim_point["gnc::alt0_m"] = options.alt0_ft * kFeetToMetres;
-      trim_point["gnc::fix_period_s"] = options.gps_period_s;
-      trim_point["gnc::imu_range_dps"] = imu_range_dps(options.imu_range);
+      hemerion::examples::set_gnc_parameters(trim_point,
+                                             options.lat0_deg,
+                                             options.lon0_deg,
+                                             options.alt0_ft * kFeetToMetres,
+                                             options.gps_period_s,
+                                             options.imu_range);
     }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;
@@ -1458,7 +1328,7 @@ int main(int argc, char** argv)
     write_mag_field();
     truth_log.write_row(sim->iterations(), sim->time());  // the state at t = 0, before any stepping
     // The GNC FMU's estimate, logged in nav_estimate.csv's own format so compare_navigation.py reads either path.
-    std::optional<NavLogger> nav_log;
+    std::optional<hemerion::examples::NavLogger> nav_log;
     if (options.gnc)
     {
       nav_log.emplace(options.nav_csv_path, *sim);
@@ -1507,7 +1377,7 @@ int main(int argc, char** argv)
 
     if (options.gnc)
     {
-      print_gnc_summary(*sim, options.nav_csv_path);
+      hemerion::examples::write_gnc_summary(*sim, options.nav_csv_path);
     }
 
     const hemerion::examples::BringUpReport bring_up{
