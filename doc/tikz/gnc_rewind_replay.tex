@@ -1,0 +1,100 @@
+% ------------------------------------------------------------------------------
+% Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+%
+% SPDX-License-Identifier: GPL-3.0-only
+% License-Filename: LICENSE
+% ------------------------------------------------------------------------------
+%
+% NavigationFilter's delayed-measurement handling: a GNSS fix valid at t_v
+% arrives at t_a > t_v; the filter restores the snapshot taken at the IMU
+% sample before t_v, splits that interval at t_v, applies the fix and replays
+% every interval up to the newest IMU sample.
+
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,positioning,calc,decorations.pathreplacing,shapes.geometric}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  lbl/.style={font=\scriptsize, align=center},
+  snap/.style={draw, fill=blue!25, minimum size=2.6mm, inner sep=0pt},
+  imu/.style={draw, fill=white, circle, minimum size=2mm, inner sep=0pt},
+  meas/.style={draw, fill=orange!40, diamond, minimum size=3.4mm, inner sep=0pt},
+  note/.style={draw, rounded corners=2pt, fill=white, font=\scriptsize, align=left, inner sep=4pt},
+}
+
+\begin{document}
+\begin{tikzpicture}[x=11mm, y=10mm]
+
+  \def\N{12}          % newest IMU sample index on the axis
+  \def\tv{6.4}        % validity time of the late fix, in IMU intervals
+  \def\kv{6}          % the sample at or before it
+
+  % ---- row 1: before the fix arrives ----------------------------------------
+  \node[anchor=east, font=\small\bfseries, align=right] at (-2.7,0) {(a) feed in\\ real time};
+  \draw[->, thick] (-0.3,0) -- (\N+0.8,0) node[right, font=\scriptsize]{filter time};
+  \foreach \k in {0,...,\N} {
+    \node[snap] at (\k,0) {};
+  }
+  \draw[decorate, decoration={brace, amplitude=5pt}] (0,0.35) -- (\N,0.35)
+     node[midway, above=5pt, lbl]{history window: \texttt{kHistory} snapshots, one per IMU sample (a whole \texttt{SquareRootFilter}, about 1.3 KB)};
+  \foreach \k in {0,...,\the\numexpr\N-1\relax} {
+    \draw[->, blue!60!black] (\k+0.12,-0.18) to[bend right=30] node[below, lbl, text=blue!60!black, pos=0.5]{} (\k+0.88,-0.18);
+  }
+  \node[lbl, text=blue!60!black, below] at (\N/2,-0.45) {each interval predicted with the mean of its two bounding IMU readings};
+  \node[lbl, above right] at (\N,0.1) {$t_{\mathrm{now}}$};
+
+  % ---- row 2: the late fix ---------------------------------------------------
+  \begin{scope}[yshift=-26mm]
+    \node[anchor=east, font=\small\bfseries, align=right] at (-2.7,0) {(b) late fix\\ arrives};
+    \draw[->, thick] (-0.3,0) -- (\N+0.8,0) node[right, font=\scriptsize]{filter time};
+    \foreach \k in {0,...,\N} {
+      \node[snap, fill=blue!10] at (\k,0) {};
+    }
+    \node[meas] (fix) at (\tv,0) {};
+    \node[lbl, below=2mm] at (\tv,0) {validity time\\ $t_v = (k-1)\,T_{\mathrm{fix}}$};
+    \draw[->, thick, orange!70!black] (\N+0.2,1.0) to[out=180, in=60] (fix.north);
+    \node[lbl, text=orange!70!black, anchor=west] at (\N+0.3,1.0) {arrives at $t_a = t_v + {}$latency${} + {}$transport};
+    \draw[thick, densely dashed, red!70!black] (-2.2,0) -- (-0.3,0);
+    \node[lbl, text=red!70!black, below=1mm] at (-1.25,0) {older than the window:\\ refused, counted\\ \texttt{too\_old}};
+  \end{scope}
+
+  % ---- row 3: rewind and replay ---------------------------------------------
+  \begin{scope}[yshift=-56mm]
+    \node[anchor=east, font=\small\bfseries, align=right] at (-2.7,0) {(c) rewind\\ and replay};
+    \draw[->, thick] (-0.3,0) -- (\N+0.8,0) node[right, font=\scriptsize]{filter time};
+    \foreach \k in {0,...,\kv} {
+      \node[snap] at (\k,0) {};
+    }
+    \foreach \k in {7,...,\N} {
+      \node[snap, fill=green!35] at (\k,0) {};
+    }
+    \node[snap, fill=red!30] at (\kv,0) {};
+    \node[meas] (fix3) at (\tv,0) {};
+    % restore
+    \draw[->, very thick, red!70!black] (\N,0.35) to[out=150, in=30]
+        node[above, lbl, text=red!70!black]{1. restore the snapshot at the sample before $t_v$} (\kv,0.35);
+    % split + apply
+    \draw[->, thick, blue!60!black] (\kv+0.1,-0.2) to[bend right=40] (\tv-0.08,-0.2);
+    \node[lbl, text=blue!60!black, below left] at (\kv+0.4,-0.4) {2. predict to $t_v$,\\ apply position,\\ then velocity};
+    \draw[->, thick, blue!60!black] (\tv+0.08,-0.2) to[bend right=40] (\kv+0.9,-0.2);
+    % replay
+    \foreach \k in {7,...,\the\numexpr\N-1\relax} {
+      \draw[->, green!40!black] (\k+0.12,-0.18) to[bend right=30] (\k+0.88,-0.18);
+    }
+    \node[lbl, text=green!40!black, below] at (10.0,-0.5) {3. replay every later interval, re-taking\\ the snapshots and re-applying the queued measurements};
+  \end{scope}
+
+  % ---- legend ---------------------------------------------------------------
+  \node[note, anchor=north west] at (-3.4,-7.4) {%
+    \tikz\node[snap]{}; snapshot before the IMU sample is applied\quad
+    \tikz\node[snap, fill=red!30]{}; restored\quad
+    \tikz\node[snap, fill=green!35]{}; re-taken by the replay\quad
+    \tikz\node[meas]{}; GNSS fix (position + velocity)\\[2pt]
+    Result: bit-identical to on-time delivery, whatever the arrival order (\texttt{gnc.navigation\_filter} checks it).
+    Barometer conversions go through the same queue at their SENSORTIME.};
+
+\end{tikzpicture}
+\end{document}

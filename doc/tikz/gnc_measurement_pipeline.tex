@@ -1,0 +1,84 @@
+% ------------------------------------------------------------------------------
+% Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+%
+% SPDX-License-Identifier: GPL-3.0-only
+% License-Filename: LICENSE
+% ------------------------------------------------------------------------------
+%
+% Step 10 measurement preprocessing: what a receiver fix and a barometer
+% conversion become before NavigationFilter sees them (geodesy.h, lci_frame.h).
+
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  blk/.style={draw, rounded corners=2pt, align=flush center, font=\small,
+              minimum height=11mm, inner sep=4pt, fill=white},
+  src/.style={blk, fill=green!10},
+  op/.style={blk, fill=blue!8},
+  meas/.style={blk, fill=orange!12},
+  grp/.style={draw, dashed, rounded corners=4pt, inner sep=6pt},
+  lbl/.style={font=\scriptsize, align=center},
+  flow/.style={->, thick},
+}
+
+\begin{document}
+\begin{tikzpicture}[node distance=6mm and 8mm]
+
+  % ---- GNSS -----------------------------------------------------------------
+  \node[src, text width=34mm] (pvt) {UBX-NAV-PVT\\{\scriptsize lat, lon, $h$, $v_{\mathrm{NED}}$,\\ hAcc, vAcc, sAcc, epoch $k$}};
+
+  \node[op, text width=34mm, right=12mm of pvt] (time) {Validity time\\{\scriptsize $t = (k-1)\,T_{\mathrm{fix}}$\\ (not the arrival time)}};
+  \node[op, text width=34mm, right=of time] (era) {Earth rotation\\{\scriptsize $\theta(t) = \theta_0 + \omega_e t$\\ $R_{WE}(t) = R_z(\theta(t))$}};
+
+  \node[op, text width=34mm, below=of time] (ecef) {Geodetic $\to$ ECEF\\{\scriptsize $r_E(\varphi, \lambda, h)$, WGS-84}};
+  \node[op, text width=40mm, right=of ecef] (pos) {Position in LCI\\{\scriptsize $p = R_{WL}^{\mathsf T}\bigl(R_{WE}(t)\, r_E - r_{W0}\bigr)$}};
+  \node[meas, text width=36mm, right=of pos] (ypos) {$y_p = p$\\{\scriptsize $\Sigma_p = C\,\mathrm{diag}(\sigma_h^2, \sigma_h^2, \sigma_v^2)\,C^{\mathsf T}$}};
+
+  \node[op, text width=34mm, below=of ecef] (vned) {NED $\to$ ECEF\\{\scriptsize $v_E = R_{EN}\, v_{\mathrm{NED}}$}};
+  \node[op, text width=40mm, right=of vned] (vel) {Inertial velocity in LCI\\{\scriptsize $v = R_{WL}^{\mathsf T} R_{WE}(t)\bigl(v_E + \omega_e \times r_E\bigr)$}};
+  \node[meas, text width=36mm, right=of vel] (yvel) {$y_v = v$\\{\scriptsize $\Sigma_v = C\,\sigma_s^2 I\,C^{\mathsf T}$}};
+
+  \node[op, text width=40mm, below=of vel] (cov) {NED $\to$ LCI rotation\\{\scriptsize $C = R_{WL}^{\mathsf T} R_{WE}(t)\, R_{EN}(\varphi, \lambda)$}};
+
+  \draw[flow] (pvt.east) -- ++(4mm,0) |- (time.west);
+  \draw[flow] (pvt.east) -- ++(4mm,0) |- (ecef.west);
+  \draw[flow] (pvt.east) -- ++(4mm,0) |- (vned.west);
+  \draw[flow] (time) -- (era);
+  \draw[flow] (ecef) -- (pos);
+  \draw[flow] (vned) -- (vel);
+  \draw[flow] (era.south) -- (pos.north);
+  \draw[flow] (ecef.south east) ++(0,0) -- node[lbl, above, sloped]{$r_E$} (vel.north west);
+  \draw[flow] (pos) -- (ypos);
+  \draw[flow] (vel) -- (yvel);
+  \draw[flow] (cov.east) -| node[lbl, pos=0.75, right]{$C$, for $\Sigma_v$ and $\Sigma_p$} (yvel.south);
+
+  \begin{scope}[on background layer]
+    \node[grp, fit=(time)(era)(ecef)(pos)(vned)(vel)(cov), label={[font=\small\bfseries]above:GNSS (\texttt{lci\_frame.h}, double precision)}] (g) {};
+  \end{scope}
+
+  % ---- barometer ------------------------------------------------------------
+  \node[src, text width=34mm] (baro) at ($(pvt |- cov.south)+(0,-22mm)$) {BMP390 conversion\\{\scriptsize compensated $P$ [Pa],\\ SENSORTIME}};
+  \node[op, text width=40mm] (palt) at (baro -| pos) {Pressure altitude\\{\scriptsize US 1976: $h_p = \frac{T_0}{L}\bigl(1 - (P/P_0)^{RL/g_0}\bigr)$}};
+  \node[op, text width=40mm, below=of palt] (stime) {Unwrap SENSORTIME\\{\scriptsize mod 512 s against the IMU clock}};
+  \node[meas, text width=36mm, right=of palt] (ybaro) {$y_b = h_p$\\{\scriptsize model $h(p) + b_{\mathrm{baro}}$, $\sigma_b$}};
+  \draw[flow] (baro) -- node[lbl, above, pos=0.3]{$P$} (palt);
+  \draw[flow] (baro.east) -- ++(4mm,0) |- (stime.west);
+  \draw[flow] (palt) -- (ybaro);
+  \begin{scope}[on background layer]
+    \node[grp, fit=(stime)(palt), label={[font=\small\bfseries]above:Barometer (\texttt{geodesy.h})}] (b) {};
+  \end{scope}
+
+  % ---- sink -----------------------------------------------------------------
+  \node[blk, fill=blue!15, text width=36mm, right=14mm of yvel] (nf) {\texttt{NavigationFilter}\\{\scriptsize queued by validity time;\\ position before velocity}};
+  \draw[flow] (ypos.east) -- ++(4mm,0) |- (nf.west);
+  \draw[flow] (yvel) -- (nf);
+  \draw[flow] (ybaro.east) -- ++(4mm,0) |- (nf.west);
+  \draw[flow] (stime.east) -| node[lbl, pos=0.25, below]{baro validity time $t$} ($(nf.south)+(6mm,0)$);
+
+\end{tikzpicture}
+\end{document}

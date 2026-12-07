@@ -116,6 +116,11 @@ struct GeodeticState
 /// zero biases. Aetherion's Replay::truthToState.
 [[nodiscard]] SquareRootFilter::State stateFromGeodetic(const LciFrame& frame, const GeodeticState& g, double t_s);
 
+/// The other direction: an estimate read out the way a guidance law or a display wants it -- geodetic position, NED
+/// velocity relative to the Earth, ZYX Euler angles body -> NED -- at time t. The exact inverse of stateFromGeodetic
+/// (biases are not part of it).
+[[nodiscard]] GeodeticState geodeticFromState(const LciFrame& frame, const SquareRootFilter::State& x, double t_s);
+
 /// One-sigma uncertainties of an initial state, in physical coordinates: world-frame (LCI) attitude error, velocity
 /// and position errors, then the bias blocks. The defaults are Aetherion's replay defaults
 /// (Replay::detail::defaultInitialSigma).

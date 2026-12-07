@@ -27,6 +27,12 @@ target_include_directories(hemerion_gnc PRIVATE src "${PROJECT_SOURCE_DIR}/cmake
 target_compile_features(hemerion_gnc PUBLIC cxx_std_23)
 target_link_libraries(hemerion_gnc PUBLIC etl::etl)
 
+# The GNC FMU (fmu/) links this library into a shared object, which on Linux needs position-independent code.
+if(HEMERION_BUILD_FMU)
+  set_target_properties(hemerion_gnc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  add_subdirectory(fmu)
+endif()
+
 # Native-only, like the other modules; the test-swil preset runs under arm-none-eabi.
 if(HEMERION_BUILD_TESTS AND NOT CMAKE_CROSSCOMPILING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/CMakeLists.txt")
   add_subdirectory(test)

@@ -235,8 +235,9 @@ struct BringUpReport
   int imu_ready = 0;       ///< 1 if the IMU was up at t = 0.
   int baro_ready = 0;      ///< 1 if the BMP390 was measuring at t = 0.
   int mag_ready = 0;       ///< 1 if the MMC5983MA was in continuous mode at t = 0.
+  bool mag_driven = true;  ///< false when no controller brings the magnetometer up (the gnc.fmu leaves it out).
 
-  [[nodiscard]] bool all_ready() const { return imu_ready == 1 && baro_ready == 1 && mag_ready == 1; }
+  [[nodiscard]] bool all_ready() const { return imu_ready == 1 && baro_ready == 1 && (mag_ready == 1 || !mag_driven); }
 };
 
 /// @brief The report as one console line, `[cosim] bring-up: ...`.
@@ -244,7 +245,8 @@ inline void print_bring_up(std::ostream& out, const BringUpReport& report)
 {
   out << "[cosim] bring-up: IMU " << (report.imu_ready == 1 ? "ready" : "NOT ready") << ", BMP390 "
       << (report.baro_ready == 1 ? "ready" : "NOT ready") << ", MMC5983MA "
-      << (report.mag_ready == 1 ? "ready" : "NOT ready") << " at t = 0 (hold up to " << report.timeout_s << " s)\n";
+      << (report.mag_ready == 1 ? "ready" : (report.mag_driven ? "NOT ready" : "not driven"))
+      << " at t = 0 (hold up to " << report.timeout_s << " s)\n";
   if (!report.all_ready())
   {
     out << "[cosim] warning: a part was brought up after simulation time started, so this run's sensor logs "

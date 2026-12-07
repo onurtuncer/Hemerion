@@ -289,6 +289,18 @@ IMU are unaffected — their data queues in a socket or a FIFO. :ref:`rocket_gps
 there about Ecos' ``tar``/``unzip`` spawning applies here too
 (``f16_trim_cosim`` runs the same preflight check).
 
+Navigation filter in the loop
+-----------------------------
+
+``f16_flight_computer --nav-config results/f16_truth.config`` also runs the
+flight navigation filter on the samples its drivers decode. ``f16_trim_cosim
+--gnc`` instead loads ``hemerion_gnc_fmu.fmu``, which runs the same drivers and
+filter inside the Ecos master in lockstep. Either one writes
+``results/nav_estimate.csv`` for ``compare_navigation.py``.
+:ref:`gnc_navigation` describes both, with block diagrams of the measurement
+preprocessing, the rewind-and-replay handling of late fixes and the FMU's
+wiring.
+
 Verifying
 ---------
 

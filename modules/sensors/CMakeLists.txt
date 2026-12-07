@@ -51,6 +51,8 @@ endif()
 # IMU simulator is the exception -- it is an SPI part and links sim/spi_shm instead of a socket library.)
 # ------------------------------------------------------------------------------
 if(HEMERION_BUILD_FMU)
+  # The GNC FMU (modules/gnc/fmu) links the drivers from this library into a shared object: position-independent.
+  set_target_properties(hemerion_sensors PROPERTIES POSITION_INDEPENDENT_CODE ON)
   if(WIN32)
     set(HEMERION_FMU_SOCKET_LIBRARIES ws2_32)
   else()

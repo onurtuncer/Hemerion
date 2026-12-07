@@ -48,6 +48,12 @@ Flight Dynamics with Spatial Vector Algebra
 
 .. toctree::
    :maxdepth: 2
+   :caption: Navigation
+
+   gnc_navigation
+
+.. toctree::
+   :maxdepth: 2
    :caption: BSP internals
 
    bsp_freertos_wiring

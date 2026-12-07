@@ -56,6 +56,14 @@ inline constexpr double kRotationRate_rad_s = 7.2921150e-5;
 /// ECEF position of a geodetic point (latitude and longitude in radians, height above the ellipsoid in metres).
 [[nodiscard]] Vec3 geodeticToEcef(double lat_rad, double lon_rad, double height_m);
 
+/// Geodetic latitude, longitude [rad] and height above the ellipsoid [m] of an ECEF position: Bowring's method with
+/// three refinements, which converges to well under a millimetre anywhere between the Earth's centre region and orbit.
+[[nodiscard]] Vec3 ecefToGeodetic(const Vec3& r_E);
+
+/// ZYX Euler angles (yaw, pitch, roll) [rad] of a rotation body -> NED: the inverse of rotationNedFromBody, with pitch
+/// in [-pi/2, pi/2] and yaw and roll in (-pi, pi].
+[[nodiscard]] Vec3 eulerFromRotationNedFromBody(const Mat3& R_NB);
+
 /// Rotation NED(lat, lon) -> ECEF: its columns are the north, east and down axes in ECEF.
 [[nodiscard]] Mat3 rotationEcefFromNed(double lat_rad, double lon_rad);
 

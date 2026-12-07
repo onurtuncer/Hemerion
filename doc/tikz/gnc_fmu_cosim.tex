@@ -1,0 +1,91 @@
+% ------------------------------------------------------------------------------
+% Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+%
+% SPDX-License-Identifier: GPL-3.0-only
+% License-Filename: LICENSE
+% ------------------------------------------------------------------------------
+%
+% f16_trim_cosim --gnc: the flight computer as an FMU. gnc.fmu is the bus
+% master of the IMU (SPI) and BMP390 (I2C) FMUs and the GPS FMU's UDP sink,
+% steps last in a sequential Ecos step and publishes its estimate as FMI
+% outputs the host logs.
+
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  blk/.style={draw, rounded corners=2pt, align=flush center, font=\small,
+              minimum height=10mm, inner sep=4pt, fill=white},
+  plant/.style={blk, fill=orange!12},
+  sens/.style={blk, fill=green!10},
+  gnc/.style={blk, fill=blue!8},
+  host/.style={blk, fill=gray!12},
+  grp/.style={draw, dashed, rounded corners=4pt, inner sep=7pt},
+  lbl/.style={font=\scriptsize, align=center},
+  fmi/.style={->, thick},
+  bus/.style={<->, thick, blue!60!black},
+  init/.style={->, thick, densely dashed, orange!70!black},
+}
+
+\begin{document}
+\begin{tikzpicture}[node distance=6mm and 10mm]
+
+  % ---- plant ----------------------------------------------------------------
+  \node[plant, text width=30mm, minimum height=64mm] (plant) {\texttt{F16Plant.fmu}\\[2pt]{\scriptsize Aetherion 6-DoF,\\ trim solver at\\ initialisation}};
+
+  % ---- sensor FMUs ----------------------------------------------------------
+  \node[sens, text width=36mm, right=22mm of plant.north east, anchor=north west] (gps) {\texttt{hemerion\_gps\_fmu}\\{\scriptsize u-blox M9N, UBX-NAV-PVT}};
+  \node[sens, text width=36mm, below=of gps] (imu) {\texttt{hemerion\_imu\_fmu}\\{\scriptsize register-level FIFO}};
+  \node[sens, text width=36mm, below=of imu] (baro) {\texttt{hemerion\_bmp390\_fmu}\\{\scriptsize Bosch compensation}};
+  \node[sens, text width=36mm, below=of baro, fill=gray!8, text=gray] (mag) {\texttt{hemerion\_mmc5983ma\_fmu}\\{\scriptsize not driven in this mode}};
+
+  \foreach \s/\v in {gps/{lat, lon, alt, $v_{\mathrm{NED}}$}, imu/{$\omega$, $f$}, baro/{altitude}, mag/{pos., attitude}} {
+    \draw[fmi] (plant.east |- \s.west) -- node[lbl, above]{\v} (\s.west);
+  }
+
+  % ---- gnc.fmu --------------------------------------------------------------
+  \node[gnc, text width=38mm, right=26mm of gps] (gdrv) {\texttt{GpsDriver}\\{\scriptsize UDP 5762, drained each step}};
+  \node[gnc, text width=38mm] (idrv) at (imu -| gdrv) {\texttt{ImuSpiDriver}\\{\scriptsize SPI master}};
+  \node[gnc, text width=38mm] (bdrv) at (baro -| gdrv) {\texttt{Bmp390Driver}\\{\scriptsize I$^2$C master}};
+  \path (gdrv.north) -- (bdrv.south) coordinate[midway] (mid);
+  \node[gnc, text width=34mm, fill=blue!18, minimum height=46mm, anchor=west] (nf) at ($(mid -| gdrv.east)+(12mm,0)$)
+       {\texttt{NavigationFilter}\\{\scriptsize\texttt{<256,512,64>}}\\[4pt]{\scriptsize LCI preprocessing,\\ rewind \& replay,\\ geodetic read-out}};
+  \begin{scope}[on background layer]
+    \node[grp, fit=(gdrv)(idrv)(bdrv)(nf), label={[font=\small\bfseries]above:\texttt{hemerion\_gnc\_fmu.fmu} (bus master)}] (g) {};
+  \end{scope}
+
+  \draw[->, thick, blue!60!black] (gps) -- node[lbl, above]{UBX / UDP} (gdrv);
+  \draw[bus] (imu) -- node[lbl, above]{SPI (shm)} (idrv);
+  \draw[bus] (baro) -- node[lbl, above]{I$^2$C (shm)} (bdrv);
+  \draw[->, thick] (gdrv.east) -- node[lbl, above]{fix} (gdrv.east -| nf.west);
+  \draw[->, thick] (idrv.east) -- node[lbl, above]{$\omega$, $f$} (idrv.east -| nf.west);
+  \draw[->, thick] (bdrv.east) -- node[lbl, above]{$P$} (bdrv.east -| nf.west);
+
+  % ---- initial state and parameters -----------------------------------------
+  \draw[init] (plant.south) -- ++(0,-8mm) -| node[lbl, pos=0.25, below]{\texttt{init\_lat\_deg} \ldots\ \texttt{init\_roll\_rad}: Ecos connections from the plant, latched at the first step} (g.south);
+  \node[host, text width=46mm, above=14mm of gps] (trim) {Trim point\\{\scriptsize \texttt{lat0}, \texttt{lon0}, \texttt{alt0}, $T_{\mathrm{fix}}$, IMU range}};
+  \draw[init] (trim.east) -| node[lbl, pos=0.25, above]{FMI parameters: LCI origin, rates} (g.north);
+
+  % ---- outputs --------------------------------------------------------------
+  \node[host, text width=40mm, right=26mm of nf] (log) {Host \texttt{NavLogger}\\{\scriptsize one row per new \texttt{nav\_time\_s}}};
+  \node[host, text width=40mm, below=of log] (csv) {\texttt{results/nav\_estimate.csv}};
+  \draw[fmi] (nf.east |- log) -- node[lbl, above]{FMI outputs} node[lbl, below]{state, $1\sigma$,\\ NIS, counters} (log);
+  \draw[fmi] (log) -- (csv);
+
+  % ---- step order -----------------------------------------------------------
+  \node[blk, fill=white, text width=78mm, align=left, font=\scriptsize, above=10mm of log] (order) {%
+    \textbf{One Ecos step} (\texttt{fixed\_step\_algorithm}, sequential)\\[2pt]
+    1.\ \texttt{F16Plant}, then the sensor FMUs, step to $t_{n+1}$.\\
+    2.\ \texttt{gnc.fmu} steps last. At its first step it latches the\\
+    \phantom{2.\ }initial state and starts the filter.\\
+    3.\ Drain GPS $\rightarrow$ poll BMP390 $\rightarrow$ poll the IMU FIFO.\\
+    4.\ Publish the estimate at $t - t_{\mathrm{start}}$.\\[2pt]
+    Lockstep: no wall clock in the loop, so two runs with the\\ same seed give bit-identical logs.};
+  \draw[densely dotted, thick] (order.south) -- (log.north);
+
+\end{tikzpicture}
+\end{document}

@@ -9,7 +9,9 @@
 # at compile time in src/udp_socket.cpp.
 # ------------------------------------------------------------------------------
 
-add_library(hemerion_udp_bridge STATIC src/udp_socket.cpp src/udp_bridge.cpp)
+add_library(hemerion_udp_bridge STATIC src/udp_socket.cpp src/udp_bridge.cpp src/udp_receiver.cpp)
+# Position-independent: udp_receiver is linked into the GNC FMU (modules/gnc/fmu), a shared library.
+set_target_properties(hemerion_udp_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 target_include_directories(hemerion_udp_bridge PUBLIC include)
 target_compile_features(hemerion_udp_bridge PUBLIC cxx_std_23)

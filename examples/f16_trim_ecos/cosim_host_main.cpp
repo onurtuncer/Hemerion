@@ -128,6 +128,7 @@
 #include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <span>
 #include <string>
@@ -211,6 +212,11 @@ struct Options
   std::filesystem::path imu_fmu = HEMERION_IMU_FMU_PATH;
   std::filesystem::path baro_fmu = HEMERION_BMP390_FMU_PATH;
   std::filesystem::path mag_fmu = HEMERION_MMC5983MA_FMU_PATH;
+  // --gnc: run the flight computer's navigation side as an FMU in this process (sensor fusion step 10) instead of
+  // leaving the buses to a separate f16_flight_computer. Its estimate goes to nav_csv_path.
+  bool gnc = false;
+  std::filesystem::path gnc_fmu = HEMERION_GNC_FMU_PATH;
+  std::filesystem::path nav_csv_path = "results/nav_estimate.csv";
   std::filesystem::path csv_path = "results/f16_truth.csv";
   // Which NASA TM-2015-218675 check-case to fly. Both trim flyouts run to 200 s, the window their reference
   // trajectories in Aetherion's data/Atmos_1{1,2}_*/ are tabulated over. --case only sets defaults: see
@@ -414,7 +420,12 @@ void print_usage()
                "              number of steps, and independent of --step, so a finer step does not make a faster\n"
                "              receiver; pass the same to the flight computer as --fix-period\n"
                "  --csv       plant truth output CSV (default results/f16_truth.csv)\n"
-               "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n";
+               "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n"
+               "  --gnc       load hemerion_gnc_fmu.fmu as the bus master instead of waiting for f16_flight_computer:\n"
+               "              the on-target drivers and the navigation filter run in this process, in lockstep,\n"
+               "              and the estimate is written to --nav-csv (default results/nav_estimate.csv).\n"
+               "              Do not start f16_flight_computer as well: both would master the same buses\n"
+               "  --gnc-fmu   path to the packaged hemerion_gnc_fmu.fmu (default: build-tree artifact)\n";
 }
 
 // The options that take a value, paired with what to do with it. A table rather than a chain
@@ -427,7 +438,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 33> kValueOptions = { {
+constexpr std::array<ValueOption, 35> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -523,6 +534,8 @@ constexpr std::array<ValueOption, 33> kValueOptions = { {
     { "--csv", [](Options& o, const char* v) { o.csv_path = v; } },
     { "--rtf", [](Options& o, const char* v) { o.realtime_factor = std::stod(v); } },
     { "--bring-up-timeout", [](Options& o, const char* v) { o.bring_up_timeout_s = std::stod(v); } },
+    { "--gnc-fmu", [](Options& o, const char* v) { o.gnc_fmu = v; } },
+    { "--nav-csv", [](Options& o, const char* v) { o.nav_csv_path = v; } },
 } };
 
 bool parse_args(int argc, char** argv, Options& options)
@@ -555,10 +568,15 @@ bool parse_args(int argc, char** argv, Options& options)
       print_usage();
       return false;
     }
-    // The one option that takes no value, so it cannot live in the table above.
+    // The options that take no value, so they cannot live in the table above.
     if (arg == "--no-cocom")
     {
       options.cocom_limits = false;
+      continue;
+    }
+    if (arg == "--gnc")
+    {
+      options.gnc = true;
       continue;
     }
 
@@ -771,11 +789,15 @@ void write_run_config(const std::filesystem::path& csv_path, const Options& opti
       << "turbulence_w20_mps=" << options.turbulence_w20_mps << "\n"
       << "turbulence_seed=" << options.turbulence_seed << "\n"
       << "atmosphere_deltaT_K=" << options.atmosphere_delta_t_k << "\n"
-      << "atmosphere_deltaP_sl_Pa=" << options.atmosphere_delta_p_pa << "\n"
-      << log_contract::kLat0Key << '=' << options.lat0_deg << "\n"
+      << "atmosphere_deltaP_sl_Pa=" << options.atmosphere_delta_p_pa
+      << "\n"
+      // The frame origin at full precision: six significant digits put it on an 11 m grid, and the flight
+      // computer, the GNC FMU, Aetherion's replay and compare_navigation.py must all build the same frame.
+      << std::setprecision(std::numeric_limits<double>::max_digits10) << log_contract::kLat0Key << '='
+      << options.lat0_deg << "\n"
       << log_contract::kLon0Key << '=' << options.lon0_deg << "\n"
       << log_contract::kAlt0FtKey << '=' << options.alt0_ft << "\n"
-      << "vt0_fps=" << options.vt0_fps << "\n"
+      << std::setprecision(6) << "vt0_fps=" << options.vt0_fps << "\n"
       << "heading0_deg=" << options.heading0_deg << "\n"
       << "roll0_deg=" << options.roll0_deg << "\n"
       << "step_s=" << options.step_s << "\n"
@@ -923,6 +945,100 @@ private:
   std::vector<ecos::property_t<bool>*> bools_;
 };
 
+/// @brief The GNC FMU's estimate, written as nav_estimate.csv.
+///
+/// The FMU names its state and sigma outputs after the columns of
+/// log_contract::kNavEstimateHeader, so this writes the same file the
+/// separate flight computer writes with --nav-config, and
+/// compare_navigation.py reads either. A row is written only when the
+/// estimate's time moved: the estimate is per IMU sample, a step may carry
+/// none.
+class NavLogger
+{
+public:
+  NavLogger(const std::filesystem::path& path, const ecos::simulation& sim)
+  {
+    if (path.has_parent_path())
+    {
+      std::filesystem::create_directories(path.parent_path());
+    }
+    out_.open(path);
+    if (!out_)
+    {
+      throw std::runtime_error("cannot open " + path.string() + " for writing");
+    }
+    out_ << log_contract::kNavEstimateHeader << '\n' << std::setprecision(10);
+    const std::string header(log_contract::kNavEstimateHeader);
+    std::size_t begin = 0;
+    while (begin <= header.size())
+    {
+      const std::size_t end = std::min(header.find(',', begin), header.size());
+      const std::string column = header.substr(begin, end - begin);
+      const std::string name = "gnc::" + (column == "t_s" ? std::string("nav_time_s") : column);
+      auto* property = sim.get_real_property(name.c_str());
+      if (property == nullptr)
+      {
+        throw std::runtime_error("the GNC FMU has no output " + name);
+      }
+      columns_.push_back(property);
+      begin = end + 1;
+    }
+  }
+
+  /// Appends the estimate if it moved since the last row.
+  void write_row()
+  {
+    const double t = columns_.front()->get_value();
+    if (!(t > last_time_s_))
+    {
+      return;
+    }
+    last_time_s_ = t;
+    const char* separator = "";
+    for (const auto* property : columns_)
+    {
+      out_ << separator << property->get_value();
+      separator = ",";
+    }
+    out_ << '\n';
+  }
+
+private:
+  std::ofstream out_;
+  std::vector<ecos::property_t<double>*> columns_;
+  double last_time_s_ = -std::numeric_limits<double>::infinity();
+};
+
+/// The GNC FMU's counters, for the console.
+void print_gnc_summary(const ecos::simulation& sim, const std::filesystem::path& nav_csv)
+{
+  const auto count = [&sim](const char* name) { return sim.get_int_property(name)->get_value(); };
+  const auto real = [&sim](const char* name) { return sim.get_real_property(name)->get_value(); };
+  std::cout << "[cosim] gnc: " << count("gnc::imu_samples") << " IMU samples, " << count("gnc::gnss_fixes")
+            << " 3D fixes, " << count("gnc::baro_samples") << " baro conversions; " << count("gnc::updates_applied")
+            << " updates applied, " << count("gnc::updates_rejected") << " refused, " << count("gnc::updates_too_old")
+            << " too old, " << count("gnc::rewinds") << " by rewind (latest by " << real("gnc::gnss_delay_max_s")
+            << " s)\n"
+            << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
+            << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro") << " (1)\n"
+            << "[cosim] gnc: estimate written to " << nav_csv.string() << "\n";
+}
+
+/// The gyro full scale in deg/s, as the GNC FMU's imu_range_dps parameter takes it.
+int imu_range_dps(hemerion::sensors::imu::ImuRange range)
+{
+  switch (range)
+  {
+    case hemerion::sensors::imu::ImuRange::k250DpsPm16G:
+      return 250;
+    case hemerion::sensors::imu::ImuRange::k500DpsPm16G:
+      return 500;
+    case hemerion::sensors::imu::ImuRange::k2000DpsPm40G:
+      break;
+  }
+  return 2000;
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -940,7 +1056,8 @@ int main(int argc, char** argv)
                                      std::pair{ "gps", options.gps_fmu },
                                      std::pair{ "imu", options.imu_fmu },
                                      std::pair{ "baro", options.baro_fmu },
-                                     std::pair{ "mag", options.mag_fmu } })
+                                     std::pair{ "mag", options.mag_fmu },
+                                     std::pair{ "gnc", options.gnc ? options.gnc_fmu : options.mag_fmu } })
   {
     if (path.empty() || !std::filesystem::exists(path))
     {
@@ -969,6 +1086,26 @@ int main(int argc, char** argv)
     ss.add_model("imu", options.imu_fmu.string());
     ss.add_model("baro", options.baro_fmu.string());
     ss.add_model("mag", options.mag_fmu.string());
+    if (options.gnc)
+    {
+      // Last, and stepped last (see the algorithm below): it attaches to the parts' buses in its own
+      // exit_initialisation_mode, after theirs has created them, and each step reads what they produced in it.
+      ss.add_model("gnc", options.gnc_fmu.string());
+      // The initial state hand-over: the plant's state, read by the FMU once at initialisation and never again --
+      // the stand-in for alignment (step 11). Heading comes from here, never from the GNSS course.
+      for (const auto& [from, to] : { std::pair{ "f16::out.lat_deg", "gnc::init_lat_deg" },
+                                      std::pair{ "f16::out.lon_deg", "gnc::init_lon_deg" },
+                                      std::pair{ "f16::out.alt_m", "gnc::init_alt_m" },
+                                      std::pair{ "f16::out.v_north_m_s", "gnc::init_v_north_m_s" },
+                                      std::pair{ "f16::out.v_east_m_s", "gnc::init_v_east_m_s" },
+                                      std::pair{ "f16::out.v_down_m_s", "gnc::init_v_down_m_s" },
+                                      std::pair{ "f16::out.yaw_rad", "gnc::init_yaw_rad" },
+                                      std::pair{ "f16::out.pitch_rad", "gnc::init_pitch_rad" },
+                                      std::pair{ "f16::out.roll_rad", "gnc::init_roll_rad" } })
+      {
+        ss.make_connection<double>(from, to);
+      }
+    }
 
     // Geodetic position needs no modifier: Aetherion >= 0.13.0 publishes
     // out.lat_deg/out.lon_deg in the degrees the GPS FMU's inputs are named
@@ -1083,7 +1220,17 @@ int main(int argc, char** argv)
     // sample streams depend on the seed alone (part_bring_up.h).
     trim_point["imu::bring_up_timeout_s"] = options.bring_up_timeout_s;
     trim_point["baro::bring_up_timeout_s"] = options.bring_up_timeout_s;
-    trim_point["mag::bring_up_timeout_s"] = options.bring_up_timeout_s;
+    // The GNC FMU does not drive the magnetometer (it is not in the filter yet), so nothing would bring it up.
+    trim_point["mag::bring_up_timeout_s"] = options.gnc ? 0.0 : options.bring_up_timeout_s;
+    if (options.gnc)
+    {
+      // The frame origin the sidecar records (write_run_config), at the same full precision.
+      trim_point["gnc::lat0_deg"] = options.lat0_deg;
+      trim_point["gnc::lon0_deg"] = options.lon0_deg;
+      trim_point["gnc::alt0_m"] = options.alt0_ft * kFeetToMetres;
+      trim_point["gnc::fix_period_s"] = options.gps_period_s;
+      trim_point["gnc::imu_range_dps"] = imu_range_dps(options.imu_range);
+    }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;
     trim_point["gps::speed_noise_mps"] = receiver.speed_noise_mps;
@@ -1125,7 +1272,10 @@ int main(int argc, char** argv)
     }
     ss.add_parameter_set("trimPoint", trim_point);
 
-    const auto sim = ss.load(std::make_unique<ecos::fixed_step_algorithm>(options.step_s));
+    // Ecos steps the models in parallel by default. With the GNC FMU it must step them in the order they were
+    // added, so the bus master reads each part after the part has produced that step's samples: the run is then
+    // a function of the seed alone.
+    const auto sim = ss.load(std::make_unique<ecos::fixed_step_algorithm>(options.step_s, !options.gnc));
 
     sim->init("trimPoint");
 
@@ -1282,6 +1432,13 @@ int main(int argc, char** argv)
     };
     write_mag_field();
     truth_log.write_row(sim->iterations(), sim->time());  // the state at t = 0, before any stepping
+    // The GNC FMU's estimate, logged in nav_estimate.csv's own format so compare_navigation.py reads either path.
+    std::optional<NavLogger> nav_log;
+    if (options.gnc)
+    {
+      nav_log.emplace(options.nav_csv_path, *sim);
+    }
+
     while (sim->time() < options.stop_s)
     {
       sim->step();
@@ -1297,6 +1454,10 @@ int main(int argc, char** argv)
       // the FMU will sample on the next step -- matching what csv_writer
       // recorded as a post-step listener.
       truth_log.write_row(sim->iterations(), sim->time());
+      if (nav_log)
+      {
+        nav_log->write_row();
+      }
 
       const double altitude_m = altitude->get_value();
       max_alt_excursion_m = std::max(max_alt_excursion_m, std::abs(altitude_m - alt0_m));
@@ -1319,11 +1480,17 @@ int main(int argc, char** argv)
     const int baro_conversions = sim->get_int_property("baro::conversions")->get_value();
     const int baro_out_of_rating = sim->get_int_property("baro::conversions_out_of_rating")->get_value();
 
+    if (options.gnc)
+    {
+      print_gnc_summary(*sim, options.nav_csv_path);
+    }
+
     const hemerion::examples::BringUpReport bring_up{
       options.bring_up_timeout_s,
       sim->get_int_property("imu::ready_at_start")->get_value(),
       sim->get_int_property("baro::ready_at_start")->get_value(),
       sim->get_int_property("mag::ready_at_start")->get_value(),
+      !options.gnc,  // the gnc.fmu does not bring the magnetometer up
     };
 
     sim->terminate();
