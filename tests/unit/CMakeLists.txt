@@ -78,4 +78,15 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME scripts.compare_run_values COMMAND "${Python3_EXECUTABLE}"
                                                    "${CMAKE_CURRENT_SOURCE_DIR}/test_compare_run_values.py")
   set_tests_properties(scripts.compare_run_values PROPERTIES LABELS "unit")
+  # The gnc.fmu Monte Carlo table (scripts/aggregate_navigation_batch.py) against synthetic runs of known consistency.
+  # It needs numpy, which the build jobs do not install, so it is added only where the interpreter has it.
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import numpy" RESULT_VARIABLE hemerion_python_numpy OUTPUT_QUIET
+                                                                                                          ERROR_QUIET)
+  if(hemerion_python_numpy EQUAL 0)
+    add_test(NAME scripts.aggregate_navigation_batch
+             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_aggregate_navigation_batch.py")
+    set_tests_properties(scripts.aggregate_navigation_batch PROPERTIES LABELS "unit")
+  else()
+    message(STATUS "Python has no numpy -- scripts.aggregate_navigation_batch not added")
+  endif()
 endif()

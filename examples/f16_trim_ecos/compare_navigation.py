@@ -20,6 +20,10 @@ The figures are the filter's view of itself, so the sigma-normalised columns are
 honest; the metre columns say whether it is useful. Nothing here fails a run unless a limit is given
 (--max-position-error-m, --max-normalised-error), which is how the integration case uses it.
 
+--json writes the figures above as one object, and --errors-csv the per-sample errors and sigmas behind them
+(t_s, then e_ and sig_ per axis of position, velocity and attitude, in m, m/s and rad): what
+scripts/run_navigation_batch.py averages over seeds for the Monte Carlo NEES.
+
     python examples/f16_trim_ecos/compare_navigation.py --truth results/f16_truth.csv \\
         --estimate results/nav_estimate.csv --updates results/nav_updates.csv
 """
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import math
 import sys
 from pathlib import Path
@@ -98,12 +103,37 @@ def read_table(path: Path) -> tuple[list[str], list[list[str]]]:
 
 
 def skew_log(r: np.ndarray) -> np.ndarray:
-    """The rotation vector of each 3x3 rotation (small and moderate angles)."""
-    cos = np.clip((np.trace(r, axis1=-2, axis2=-1) - 1.0) / 2.0, -1.0, 1.0)
-    angle = np.arccos(cos)
-    w = np.stack([r[..., 2, 1] - r[..., 1, 2], r[..., 0, 2] - r[..., 2, 0], r[..., 1, 0] - r[..., 0, 1]], -1)
-    scale = np.where(angle < 1e-9, 0.5, angle / (2.0 * np.sin(np.maximum(angle, 1e-12))))
-    return w * scale[..., None]
+    """The rotation vector of each 3x3 rotation, through its unit quaternion (Shepperd: the largest of w, x, y, z
+    first), so it stays finite at every angle -- dividing by sin(angle) blew up near 180 deg, where a diverged
+    filter on case 12 ends."""
+    m = r.reshape(-1, 3, 3)
+    tr = np.trace(m, axis1=-2, axis2=-1)
+    d = np.stack([tr, m[:, 0, 0], m[:, 1, 1], m[:, 2, 2]], -1)
+    pick = np.argmax(d, axis=-1)
+    q = np.empty((len(m), 4))
+    for k in range(4):
+        sel = pick == k
+        if not np.any(sel):
+            continue
+        s = m[sel]
+        if k == 0:
+            big = np.sqrt(1.0 + tr[sel]) * 2.0
+            q[sel] = np.stack([0.25 * big, (s[:, 2, 1] - s[:, 1, 2]) / big, (s[:, 0, 2] - s[:, 2, 0]) / big,
+                               (s[:, 1, 0] - s[:, 0, 1]) / big], -1)
+        else:
+            i, j, l = k - 1, k % 3, (k + 1) % 3
+            big = np.sqrt(np.maximum(1.0 + s[:, i, i] - s[:, j, j] - s[:, l, l], 0.0)) * 2.0
+            part = np.empty((len(s), 4))
+            part[:, 0] = (s[:, l, j] - s[:, j, l]) / big
+            part[:, 1 + i] = 0.25 * big
+            part[:, 1 + j] = (s[:, j, i] + s[:, i, j]) / big
+            part[:, 1 + l] = (s[:, l, i] + s[:, i, l]) / big
+            q[sel] = part
+    q *= np.where(q[:, :1] < 0.0, -1.0, 1.0)  # w >= 0: the shorter way round, angle in [0, pi]
+    v = np.linalg.norm(q[:, 1:], axis=-1)
+    angle = 2.0 * np.arctan2(v, q[:, 0])
+    scale = np.where(v < 1e-12, 2.0, angle / np.maximum(v, 1e-300))
+    return (q[:, 1:] * scale[:, None]).reshape(r.shape[:-1])
 
 
 def truth_in_lci(truth: dict[str, np.ndarray], sidecar: dict[str, str], t: np.ndarray):
@@ -160,6 +190,8 @@ def main() -> int:
     parser.add_argument("--max-position-error-m", type=float, help="fail if the position error ever exceeds this")
     parser.add_argument("--max-normalised-error", type=float,
                         help="fail if any position, velocity or attitude axis exceeds this many sigmas")
+    parser.add_argument("--json", type=Path, help="write the figures as JSON here")
+    parser.add_argument("--errors-csv", type=Path, help="write the per-sample errors and sigmas here")
     args = parser.parse_args()
 
     sidecar = read_sidecar(args.truth.with_suffix(".config"))
@@ -190,12 +222,24 @@ def main() -> int:
         "velocity": block_stats("velocity", v_est - v_true, sig("v", "m_s"), "m/s"),
         "attitude": block_stats("attitude", phi, sig("att", "rad"), "deg", 180.0 / math.pi),
     }
+    report["t_first_s"], report["t_last_s"], report["samples"] = float(t[0]), float(t[-1]), int(len(t))
     for name, cols in (("gyro bias", "bg"), ("accel bias", "ba")):
         unit = "rad_s" if cols == "bg" else "m_s2"
         final = est[-1, [col[f"{cols}_{a}_{unit}"] for a in "xyz"]]
         sigma = est[-1, [col[f"sig_{cols}_{a}_{unit}"] for a in "xyz"]]
         print(f"  {name:<10} final {np.array2string(final, precision=5)}  sigma {np.array2string(sigma, precision=5)}")
+        report[f"{cols}_final"], report[f"{cols}_sigma_final"] = final.tolist(), sigma.tolist()
     print(f"  baro bias  final {est[-1, col['b_baro_m']]:.3f} m  sigma {est[-1, col['sig_b_baro_m']]:.3f} m")
+    report["b_baro_final_m"] = float(est[-1, col["b_baro_m"]])
+    report["sig_b_baro_final_m"] = float(est[-1, col["sig_b_baro_m"]])
+
+    if args.errors_csv is not None:
+        blocks = (("p", p_est - p_true, sig("p", "m")), ("v", v_est - v_true, sig("v", "m_s")),
+                  ("att", phi, sig("att", "rad")))
+        names = ["t_s"] + [f"{kind}_{prefix}_{a}" for prefix, _, _ in blocks for kind in ("e", "sig") for a in "xyz"]
+        table = np.column_stack([t] + [part for _, error, sigma in blocks for part in (error, sigma)])
+        args.errors_csv.parent.mkdir(parents=True, exist_ok=True)
+        np.savetxt(args.errors_csv, table, delimiter=",", header=",".join(names), comments="", fmt="%.10g")
 
     if args.updates is not None:
         uheader, urows = read_table(args.updates)
@@ -204,6 +248,8 @@ def main() -> int:
             nis = [float(r[u["nis"]]) for r in urows if r[u["kind"]] == kind and r[u["applied"]] == "1"]
             refused = sum(1 for r in urows if r[u["kind"]] == kind and r[u["applied"]] != "1")
             if nis:
+                report.setdefault("nis", {})[kind] = {"updates": len(nis), "mean": float(np.mean(nis)),
+                                                      "refused": refused}
                 print(f"  NIS {kind:<13} {len(nis):6d} updates  mean {np.mean(nis):6.2f} (expected {dim})  "
                       f"{refused} refused")
         delays = [float(r[u["applied_at_s"]]) - float(r[u["t_s"]]) for r in urows if r[u["kind"]].startswith("gnss")]
@@ -224,6 +270,10 @@ def main() -> int:
                 failures.append(f"{name} error reached {worst:.1f} sigma > {args.max_normalised_error}")
     for failure in failures:
         print(f"FAIL: {failure}")
+    if args.json is not None:
+        report["failures"] = failures
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 1 if failures else 0
 
 
