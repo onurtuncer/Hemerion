@@ -708,6 +708,41 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       Aetherion's step 7; case 12 needs innovation gating (step 11) before it
       can be judged.
 
+      **In progress -- handover (2026-12-07, PR #84, draft, branch
+      `gnc/step10-judging`).** Done on the branch: `f16_autopilot_cosim --gnc`
+      (shared wiring in `examples/common/gnc_fmu_host.hpp`), the autopilot
+      sidecar's frame origin at full precision (it was 5.4 m off), tilt/yaw
+      split and `--json` in `scripts/aggregate_navigation_batch.py`, the
+      verdict per case in `scripts/judge_navigation.py` (criteria in its
+      `CRITERIA` table), and `step10-monte-carlo.yml` flying 11, 12, 13.3 and
+      13.4 from 10 s on with the verdict in the job summary. Unit tests pass
+      locally.
+      To finish:
+      - [ ] Read the verdict of run 47867181608 (cases 11, 12, 13.3, 13.4;
+            seeds 1-30; W20 8 m/s): job summary, or `gh run download
+            47867181608 -n step10-summary` (`verdict.md`,
+            `step10_case*.md`). If the run failed, re-dispatch:
+            `gh workflow run step10-monte-carlo.yml --ref gnc/step10-judging
+            -f cases=11,12,13.3,13.4 -f seeds=1-30 -f seeds_per_job=5`.
+      - [ ] Write it up: a "Judging" section in `doc/gnc_navigation.rst`
+            (criteria and why -- the docstring of `judge_navigation.py` --
+            then the verdict table and what fails), this item ticked with the
+            figures, a line in `modules/gnc/README.md` and
+            `examples/f16_autopilot_ecos/README.md` (`--gnc`).
+      - [ ] PR #84: check its CI (clang-format runs version 18; fix by hand from
+            the CI diff if it fails), mark ready. The maintainer merges.
+      - [ ] Expected from the first batch's runs re-judged: 11 FAIL (position and
+            yaw ANEES above the band, tilt below it: pessimistic), 12 FAIL
+            (diverges on the out-of-rating barometer). 13.3 and 13.4 are new.
+      Follow-ups the verdict feeds: yaw false observability and tilt
+      pessimism to Aetherion's step 7 (tuning); case 12 to step 11 (gating
+      and sensor health); case 11's barometer NIS 0.115 (noise set
+      conservatively, a note). Step 7's 13.x logs made before this PR carry
+      the rounded frame origin (`lat0_deg=36.0192`): tell Aetherion, or
+      re-fly them. Never run two co-simulations at once on one machine: the
+      GPS UDP port 5762 and the shared-memory bus names are fixed, and the
+      runs spoil each other.
+
 ### Step 11 — Target timing and fault logic
 
 - [ ] `apps/gnc_flight` with the estimator task; `renode-h743` for WCET and
