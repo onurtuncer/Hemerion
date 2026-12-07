@@ -158,7 +158,7 @@ jobs:
 
       - name: Build case 11
         working-directory: hemerion
-        run: cmake --build build/examples-native --target f16_trim_cosim f16_flight_computer
+        run: cmake --build build/examples-native --target f16_trim_cosim f16_flight_computer hemerion_gnc_fmu_fmi2
 
       - name: Run case 11 and replay it
         run: >
@@ -169,6 +169,30 @@ jobs:
           --aetherion-commit ${{ steps.pin.outputs.commit }}
           --nav
           --out integration-case11
+
+      # The same case with the flight computer as an FMU (hemerion_gnc_fmu.fmu,
+      # f16_trim_cosim --gnc): lockstep, so it is run twice and the two
+      # estimates must be byte-identical. The comparison with the truth is
+      # printed and uploaded, not judged, as for --nav above.
+      - name: Run case 11 with gnc.fmu, twice
+        run: |
+          set -euo pipefail
+          BIN="${GITHUB_WORKSPACE}/hemerion/build/examples-native/examples/f16_trim_ecos"
+          for run in a b; do
+            dir="integration-case11/gnc-${run}"
+            mkdir -p "${dir}"
+            (cd "${dir}" && timeout 600 "${BIN}/f16_trim_cosim" --gnc --seed 11 --stop 20 --step 0.01 \
+              --gps-period 0.1 --imu-rate 100 --rtf 0 2>&1 | tee cosim.log)
+          done
+          python3 hemerion/examples/f16_trim_ecos/compare_navigation.py \
+            --truth integration-case11/gnc-a/results/f16_truth.csv \
+            --estimate integration-case11/gnc-a/results/nav_estimate.csv \
+            | tee integration-case11/gnc-a/compare_navigation.txt
+          if ! cmp integration-case11/gnc-a/results/nav_estimate.csv integration-case11/gnc-b/results/nav_estimate.csv; then
+            echo "::error::two gnc.fmu runs with the same seed gave different estimates"
+            exit 1
+          fi
+          echo "gnc.fmu: two runs, identical nav_estimate.csv"
 
       - name: Record both commits
         if: always()

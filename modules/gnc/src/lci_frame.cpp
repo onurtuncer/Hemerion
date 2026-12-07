@@ -141,6 +141,41 @@ SquareRootFilter::State stateFromGeodetic(const LciFrame& frame, const GeodeticS
   return x;  // biases zero
 }
 
+GeodeticState geodeticFromState(const LciFrame& frame, const SquareRootFilter::State& x, double t_s)
+{
+  Mat3 R_LB{};
+  Vec3 v_L{};
+  Vec3 p_L{};
+  for (std::size_t i = 0; i < 9; ++i)
+    R_LB[i] = static_cast<double>(x[HEMERION_EKF_STATE_ATTITUDE + i]);
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    v_L[i] = static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + i]);
+    p_L[i] = static_cast<double>(x[HEMERION_EKF_STATE_POSITION + i]);
+  }
+  // LCI -> ECI -> ECEF at t.
+  const Mat3 R_WE = rotationEciFromEcef(frame.earthRotationAngle(t_s));
+  const Vec3 p_W0 = multiply(frame.rotation(), p_L);
+  const Vec3 r_W{ p_W0[0] + frame.originEci()[0], p_W0[1] + frame.originEci()[1], p_W0[2] + frame.originEci()[2] };
+  const Vec3 r_E = multiplyTransposed(R_WE, r_W);
+  const Vec3 v_inertial_E = multiplyTransposed(R_WE, multiply(frame.rotation(), v_L));
+  const double w = wgs84::kRotationRate_rad_s;
+  const Vec3 v_E{ v_inertial_E[0] + w * r_E[1], v_inertial_E[1] - w * r_E[0], v_inertial_E[2] };  // - w_e x r_E
+
+  const Vec3 geodetic = ecefToGeodetic(r_E);
+  const Mat3 R_EN = rotationEcefFromNed(geodetic[0], geodetic[1]);
+  const Mat3 R_NB = multiplyTransposed(R_EN, multiplyTransposed(R_WE, multiply(frame.rotation(), R_LB)));
+  const Vec3 euler = eulerFromRotationNedFromBody(R_NB);
+
+  GeodeticState g;
+  g.position = { geodetic[0], geodetic[1], geodetic[2] };
+  g.v_ned = multiplyTransposed(R_EN, v_E);
+  g.yaw_rad = euler[0];
+  g.pitch_rad = euler[1];
+  g.roll_rad = euler[2];
+  return g;
+}
+
 etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootFilter::State& x,
                                                                const InitialSigma& sigma)
 {

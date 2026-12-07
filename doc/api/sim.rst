@@ -135,6 +135,11 @@ Handshake
 
 .. doxygenfile:: hemerion/sim/udp_bridge/udp_bridge.h
 
+Receive-only socket
+-------------------
+
+.. doxygenfile:: hemerion/sim/udp_bridge/udp_receiver.h
+
 Simulated I2C bus
 =================
 

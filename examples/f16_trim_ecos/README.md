@@ -141,6 +141,22 @@ python compare_navigation.py --truth results/f16_truth.csv \
   velocity and attitude errors in metres and in the filter's own sigmas, NIS per measurement, and the delays.
 * `scripts/run_integration_case.py --nav` does all of this on the integration case and prints the comparison.
 
+### In lockstep: `--gnc`
+
+`f16_trim_cosim --gnc` loads `hemerion_gnc_fmu.fmu` (`modules/gnc/fmu`) as the bus master instead of waiting for
+`f16_flight_computer`: the same drivers and filter, stepped last in a sequential Ecos step, so a run is deterministic
+(two runs with the same seed give byte-identical estimates). The host connects the plant's state to the FMU's
+`init_*` inputs, sets the LCI origin from the trim point and writes the estimate to `--nav-csv` (default
+`results/nav_estimate.csv`). Do not start `f16_flight_computer` as well.
+
+```
+./f16_trim_cosim --gnc --seed 11 --stop 20 --step 0.01 --gps-period 0.1 --imu-rate 100 --rtf 0
+python compare_navigation.py --truth results/f16_truth.csv --estimate results/nav_estimate.csv
+```
+
+The magnetometer is not brought up in this mode (`MMC5983MA not driven` in the bring-up line). Block diagrams of
+both hosts, the preprocessing and rewind and replay: `doc/gnc_navigation.rst`.
+
 ## Verifying
 
 `verify_trajectory.py` keeps two bars apart, because they have very different resolution:

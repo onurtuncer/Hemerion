@@ -231,6 +231,40 @@ void testInitialState()
   }
 }
 
+void testGeodeticReadout()
+{
+  // ECEF -> geodetic against the forward map, from the sea surface to orbit.
+  for (const double h : { -100.0, 0.0, 3052.5, 30000.0, 400000.0 })
+    for (const double lat : { -89.9, -36.0, 0.0, 36.019167, 89.9 })
+    {
+      const Vec3 g = ecefToGeodetic(geodeticToEcef(lat * kDeg, -75.674444 * kDeg, h));
+      near(g[0], lat * kDeg, 1e-12, "ecef->geodetic latitude");
+      near(g[1], -75.674444 * kDeg, 1e-12, "ecef->geodetic longitude");
+      near(g[2], h, 1e-6, "ecef->geodetic height");
+    }
+
+  // geodeticFromState inverts stateFromGeodetic to float32 state rounding.
+  const LciFrame frame = kittyHawk();
+  GeodeticState g;
+  g.position = { 36.0195 * kDeg, -75.6741 * kDeg, 3052.5 };
+  g.v_ned = { 121.6, 121.7, 0.4 };
+  g.yaw_rad = 45.0 * kDeg;
+  g.pitch_rad = 2.656 * kDeg;
+  g.roll_rad = -0.5 * kDeg;
+  for (const double t : { 0.0, 0.25, 200.0 })
+  {
+    const GeodeticState back = geodeticFromState(frame, stateFromGeodetic(frame, g, t), t);
+    near(back.position.lat_rad, g.position.lat_rad, 1e-9, "readout latitude");  // 1e-9 rad: 6 mm
+    near(back.position.lon_rad, g.position.lon_rad, 1e-9, "readout longitude");
+    near(back.position.height_m, g.position.height_m, 0.01, "readout height");
+    for (std::size_t i = 0; i < 3; ++i)
+      near(back.v_ned[i], g.v_ned[i], 1e-3, "readout velocity", i);
+    near(back.yaw_rad, g.yaw_rad, 1e-6, "readout yaw");
+    near(back.pitch_rad, g.pitch_rad, 1e-6, "readout pitch");
+    near(back.roll_rad, g.roll_rad, 1e-6, "readout roll");
+  }
+}
+
 }  // namespace
 
 int main()
@@ -239,6 +273,7 @@ int main()
   testGnss();
   testPressureAltitude();
   testInitialState();
+  testGeodeticReadout();
   std::println("{} failures", fails());
   return fails() == 0 ? 0 : 1;
 }

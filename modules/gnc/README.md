@@ -7,9 +7,10 @@
 > gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
 > values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and
 > applies late measurements by rewind and replay (`gnc.navigation_filter`); `f16_flight_computer --nav-config` runs it in
-> the co-simulation loop. Not done: the target build (arm-none-eabi, Renode), alignment (the initial state is handed over
-> by the host), fault logic, `gnc.fmu`, `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md)
-> steps 9 to 11.
+> the co-simulation loop, and `hemerion_gnc_fmu.fmu` (`fmu/`) runs the same drivers and filter inside the Ecos master
+> (`f16_trim_cosim --gnc`). Not done: the target build (arm-none-eabi, Renode), alignment (the initial state is handed
+> over by the host), fault logic, `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md) steps 9
+> to 11. Block diagrams: `doc/gnc_navigation.rst`.
 
 ## Planned scope
 
@@ -107,6 +108,30 @@ sample, covariance prediction possibly batched, sequential scalar updates. It wi
 
 One snapshot is a whole `SquareRootFilter` (about 1.3 KB); the host flight computer keeps 256 (2.55 s at 100 Hz). The
 target's window and its cost are step 11's to measure.
+
+`geodeticFromState` reads an estimate back out as geodetic position, NED velocity and ZYX Euler angles, the exact
+inverse of `stateFromGeodetic` (`gnc.conversions` round-trips both).
+
+## The flight computer as an FMU (`fmu/`)
+
+`hemerion_gnc_fmu.fmu` (FMI 2 and 3, `generateFMU()`) is the navigation side of the flight computer, run by the Ecos
+master in lockstep instead of as a separate process:
+
+* **Bus master.** In `exit_initialisation_mode` it attaches to the IMU FMU's shared-memory SPI bus and the BMP390 FMU's
+  shared-memory I2C bus (same default names and environment variables as those FMUs), binds the GPS FMU's UDP port, and
+  brings both parts up with the on-target `ImuSpiDriver` and `Bmp390Driver`.
+* **Each step**, last in a sequential step: drain the GPS datagrams, poll the barometer, read the IMU FIFO, publish.
+  GPS first, so a fix is queued before the IMU samples that pass its validity time.
+* **Initial state** through the `init_*` inputs, connected from the plant. Ecos transfers connections only after
+  every model has left initialisation, so they are latched, and the filter started, at the first `do_step`.
+* **Parameters:** the LCI origin (`lat0_deg`, `lon0_deg`, `alt0_m`), `fix_period_s`, `imu_range_dps`, the
+  continuous-time tuning and the initial sigmas.
+* **Outputs:** the geodetic read-out, the 22 state values and 16 sigmas under the `nav_estimate.csv` column names (the
+  host's `NavLogger` writes them unchanged), counters and NIS means.
+* No magnetometer: the MMC5983MA FMU is not brought up in this mode.
+
+Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitude 0.61 deg, every sample inside
+3 sigma, NIS 2.65 / 2.83 / 0.12; two runs give byte-identical estimates.
 
 ## Dependencies once implemented
 

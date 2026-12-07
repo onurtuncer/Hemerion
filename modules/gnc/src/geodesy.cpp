@@ -9,6 +9,7 @@
 
 #include "hemerion/gnc/geodesy.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -176,6 +177,42 @@ double pressureAltitude_m(double pressure_pa)
     H = Hb + (Tb * std::pow(pressure_pa / Pb, -Lb * kR / kG0) - Tb) / Lb;
 
   return kRe * H / (kRe - H);
+}
+
+Vec3 ecefToGeodetic(const Vec3& r_E)
+{
+  const double a = wgs84::kSemiMajorAxis_m;
+  const double e2 = wgs84::kEccentricitySq;
+  const double b = a * std::sqrt(1.0 - e2);
+  const double ep2 = (a * a - b * b) / (b * b);
+  const double p = std::hypot(r_E[0], r_E[1]);
+  const double lon = std::atan2(r_E[1], r_E[0]);
+  // Bowring's parametric-latitude start, then refined: each pass recomputes the parametric latitude from the
+  // current geodetic one.
+  double beta = std::atan2(r_E[2] * a, p * b);
+  double lat = 0.0;
+  for (int i = 0; i < 3; ++i)
+  {
+    const double sb = std::sin(beta);
+    const double cb = std::cos(beta);
+    lat = std::atan2(r_E[2] + ep2 * b * sb * sb * sb, p - e2 * a * cb * cb * cb);
+    beta = std::atan2((1.0 - wgs84::kFlattening) * std::sin(lat), std::cos(lat));
+  }
+  const double sl = std::sin(lat);
+  const double n = a / std::sqrt(1.0 - e2 * sl * sl);
+  // Away from the poles from the horizontal distance; near them from the vertical one.
+  const double height = (std::fabs(std::cos(lat)) > 1e-3) ? p / std::cos(lat) - n : r_E[2] / sl - n * (1.0 - e2);
+  return { lat, lon, height };
+}
+
+Vec3 eulerFromRotationNedFromBody(const Mat3& R_NB)
+{
+  // R = Rz(yaw) Ry(pitch) Rx(roll): R20 = -sin(pitch), R21 = cos(pitch) sin(roll), R22 = cos(pitch) cos(roll),
+  // R10 = sin(yaw) cos(pitch), R00 = cos(yaw) cos(pitch).
+  const double pitch = std::asin(std::clamp(-at(R_NB, 2, 0), -1.0, 1.0));
+  const double yaw = std::atan2(at(R_NB, 1, 0), at(R_NB, 0, 0));
+  const double roll = std::atan2(at(R_NB, 2, 1), at(R_NB, 2, 2));
+  return { yaw, pitch, roll };
 }
 
 HEMERION_FLIGHT_SAFE_END;

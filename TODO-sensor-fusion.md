@@ -671,7 +671,19 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       `examples/f16_trim_ecos/compare_navigation.py` maps the truth into LCI
       (checked against Aetherion's `truthToState` to 1e-15) and reports errors
       in metres and in sigmas.
-- [ ] `gnc.fmu` through `generateFMU()`, wired into the Ecos examples.
+- [x] `gnc.fmu` through `generateFMU()`, wired into the Ecos examples
+      (2026-12-07, `modules/gnc/fmu`, `f16_trim_cosim --gnc`; the other
+      examples still use their flight-computer processes). The FMU is the bus
+      master of the IMU and BMP390 FMUs and the GPS FMU's UDP sink, steps
+      last in a sequential Ecos step, takes the initial state from the plant
+      through `init_*` inputs (latched at the first step) and publishes the
+      estimate as FMI outputs the host logs as `nav_estimate.csv`. No
+      magnetometer. Case 11, seed 11, 20 s, unpaced, Windows: position 0.52 m
+      rms, velocity 0.035 m/s, attitude 0.61 deg; z rms 0.99 / 0.85, every
+      sample inside 3 sigma; NIS 2.65 / 2.83 / 0.12; one fix too old (t = 0).
+      With `--gps-latency 0.3`: 392 updates applied by rewind, z rms
+      0.98 / 0.84. Two runs give byte-identical estimates; the integration
+      workflow checks that. Diagrams: `doc/gnc_navigation.rst`.
 - [ ] Seeded Monte Carlo batch over the hosts (`--seed`). Cost to plan for:
       the autopilot cases run unpaced at about 27 minutes per 240 s case.
 - [ ] Judge on the cases already named in `TODO.md`: case 11 baseline, case 12

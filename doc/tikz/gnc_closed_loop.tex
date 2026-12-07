@@ -1,0 +1,79 @@
+% ------------------------------------------------------------------------------
+% Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+%
+% SPDX-License-Identifier: GPL-3.0-only
+% License-Filename: LICENSE
+% ------------------------------------------------------------------------------
+%
+% Step 10: where the flight filter's pieces come from and the two ways the
+% co-simulation runs it (a flight-computer process, or gnc.fmu inside Ecos).
+
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\tikzset{
+  >={Stealth[length=2.4mm]},
+  blk/.style={draw, rounded corners=2pt, align=flush center, font=\small,
+              minimum height=10mm, inner sep=4pt, fill=white},
+  gen/.style={blk, fill=orange!12},
+  own/.style={blk, fill=blue!8},
+  sim/.style={blk, fill=green!10},
+  res/.style={blk, fill=gray!12},
+  grp/.style={draw, dashed, rounded corners=4pt, inner sep=7pt},
+  lbl/.style={font=\scriptsize, align=center},
+  flow/.style={->, thick},
+  data/.style={->, thick, densely dashed},
+}
+
+\begin{document}
+\begin{tikzpicture}[node distance=7mm and 9mm]
+
+  % ---- Aetherion (estimator owner) -------------------------------------------
+  \node[gen, text width=36mm] (ref) {Reference filter\\{\scriptsize double, right-invariant SE$_2$(3)}};
+  \node[gen, text width=36mm, below=of ref] (cg) {Code generator\\{\scriptsize CppADCodeGen, host only}};
+  \node[gen, text width=36mm, below=of cg] (gold) {Golden vectors\\{\scriptsize + configuration hash}};
+  \draw[flow] (ref) -- (cg);
+  \draw[flow] (ref.west) -- ++(-4mm,0) |- (gold.west);
+  \begin{scope}[on background layer]
+    \node[grp, fit=(ref)(cg)(gold), label={[font=\small\bfseries]above:Aetherion (MIT)}] (aeth) {};
+  \end{scope}
+
+  % ---- hemerion_gnc ----------------------------------------------------------
+  \node[gen, text width=38mm, right=42mm of cg] (ekf) {\texttt{hemerion\_ekf.c}\\{\scriptsize generated, hash \texttt{0x9eb7\ldots}}};
+  \node[own, text width=38mm, below=of ekf] (sqrt) {\texttt{SquareRootFilter}\\{\scriptsize float32, $P = SS^{\mathsf T}$, QR + Potter}};
+  \node[own, text width=38mm, below=of sqrt] (nav) {\texttt{NavigationFilter}\\{\scriptsize real-time feed, rewind \& replay}};
+  \node[own, text width=30mm, right=8mm of sqrt] (pre) {Preprocessing\\{\scriptsize\texttt{geodesy.h}, \texttt{lci\_frame.h}}};
+  \draw[flow] (ekf) -- (sqrt);
+  \draw[flow] (sqrt) -- (nav);
+  \draw[flow] (pre.south) |- node[lbl, pos=0.25, right]{LCI\\measurements} (nav.east);
+  \begin{scope}[on background layer]
+    \node[grp, fit=(ekf)(sqrt)(nav)(pre), label={[font=\small\bfseries]above:\texttt{modules/gnc} (GPL-3.0)}] (gnc) {};
+  \end{scope}
+
+  \draw[flow] (cg.east) -- node[lbl, above]{plain C} (ekf.west);
+  \draw[data] (gold.east) -- node[lbl, below=1pt]{\texttt{gnc.replay\_equivalence}} (sqrt.west);
+
+  % ---- drivers ---------------------------------------------------------------
+  \node[own, text width=40mm, right=26mm of pre] (drv) {\texttt{modules/sensors} drivers\\{\scriptsize IMU (SPI), BMP390 (I$^2$C),\\ GPS (UBX-NAV-PVT)}};
+  \draw[flow] (drv) -- node[lbl, above]{readings +\\arrival stamps} (pre);
+
+  % ---- the two hosts ---------------------------------------------------------
+  \node[sim, text width=46mm, below=26mm of drv] (proc) {\texttt{f16\_flight\_computer -{}-nav-config}\\{\scriptsize separate process, wall-clock paced}};
+  \node[sim, text width=46mm, below=of proc] (fmu) {\texttt{hemerion\_gnc\_fmu.fmu}\\{\scriptsize inside Ecos, lockstep, deterministic}};
+  \coordinate (trunk) at ($(gnc.east |- fmu)!0.5!(fmu.west)$);
+  \draw[flow] (nav.south) -- ++(0,-6mm) -| (trunk) -- (fmu.west);
+  \draw[flow] (trunk) |- (proc.west);
+  \draw[flow] (drv.south) -- node[lbl, right, align=left]{same code\\in both hosts} (proc.north);
+
+  \node[res, text width=40mm, below=14mm of fmu] (csv) {\texttt{results/nav\_estimate.csv}\\{\scriptsize state, $1\sigma$, NIS, counters}};
+  \node[res, text width=36mm, left=12mm of csv] (truth) {\texttt{results/truth.csv}\\{\scriptsize from \texttt{F16Plant.fmu}}};
+  \node[res, text width=34mm, left=12mm of truth] (cmp) {\texttt{compare\_navigation.py}\\{\scriptsize error, $3\sigma$ share, NIS}};
+  \draw[flow] (fmu) -- (csv);
+  \draw[flow] (proc.east) -- ++(6mm,0) |- (csv.east);
+  \draw[flow] (csv.south) -- ++(0,-5mm) -| (cmp.south);
+  \draw[flow] (truth) -- (cmp);
+
+\end{tikzpicture}
+\end{document}
