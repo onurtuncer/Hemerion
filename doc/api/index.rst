@@ -39,7 +39,7 @@ Four trees contribute:
    * - ``modules/``
      - ``hemerion::``
      - Reusable firmware libraries — sensors, RTOS scaffolding, fault
-       handling, power, CAN framing.
+       handling, power, CAN framing, the navigation filter.
    * - ``bsp/``
      - *(none — C)*
      - The board's hardware abstraction layer, as a flat ``hal_*`` C API.
@@ -53,7 +53,7 @@ Four trees contribute:
        described in :doc:`../led_blink_tutorial` rather than here.
 
 Modules listed as **empty** in ``modules/README.md`` (``actuators/``,
-``gnc/``, ``datalogger/``) have no headers yet and therefore no page here.
+``datalogger/``) have no headers yet and therefore no page here.
 Their absence from this reference is the accurate signal, not an omission.
 
 .. _api-layering:
@@ -191,6 +191,7 @@ Reference
    fault
    power
    comms
+   gnc
    bsp_hal
    sim
 
