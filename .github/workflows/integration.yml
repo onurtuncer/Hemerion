@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      AETHERION_RECIPE: 1
+      AETHERION_RECIPE: 2
     steps:
       - uses: actions/checkout@v7
         with:
@@ -108,8 +108,11 @@ jobs:
             -DAETHERION_BUILD_TESTS=OFF -DAETHERION_BUILD_FMUS=ON -DAETHERION_INSTALL=ON \
             -DAETHERION_BUILD_SIMULATION=ON -DAETHERION_BUILD_EXAMPLES=ON \
             -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/aetherion-install"
+          # The compiled components, not the aggregate: since Aetherion's ADR-0001 split (v0.19) `Aetherion` is an INTERFACE
+          # library with no build rule, so `--target Aetherion` fails (ninja: unknown target). Estimation and Replay are
+          # header-only and come in through the targets below.
           cmake --build build/pinned --target \
-            Aetherion aetherion_fmu4cpp_base aetherion_fmu4cpp_fmi2 aetherion_fmu4cpp_fmi3 descriptionGenerator \
+            AetherionMath AetherionEnvironment AetherionDynamics aetherion_fmu4cpp_base aetherion_fmu4cpp_fmi2 aetherion_fmu4cpp_fmi3 descriptionGenerator \
             F16Plant_fmi2 F16Autopilot_fmi2 TwoStageRocket_fmi2 "$replay"
           cmake --install build/pinned
           install -m 755 "$(find build/pinned -type f -name "$replay" -perm -u+x | head -n 1)" \
