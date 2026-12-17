@@ -301,7 +301,7 @@ jobs:
               --csv "step10-summary/step10_case${c}_runs.csv" \
               --anees-csv "step10-summary/step10_case${c}_anees.csv" || status=1
             # tee: the tables go to the job log as well as the summary, so they can be read without downloading an artifact
-  cat "step10-summary/step10_case${c}_summary.md" | tee -a "$GITHUB_STEP_SUMMARY" || true
+            cat "step10-summary/step10_case${c}_summary.md" | tee -a "$GITHUB_STEP_SUMMARY" || true
           done
           exit $status
 
