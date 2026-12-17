@@ -300,7 +300,8 @@ jobs:
               --markdown "step10-summary/step10_case${c}_summary.md" \
               --csv "step10-summary/step10_case${c}_runs.csv" \
               --anees-csv "step10-summary/step10_case${c}_anees.csv" || status=1
-            cat "step10-summary/step10_case${c}_summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+            # tee: the tables go to the job log as well as the summary, so they can be read without downloading an artifact
+  cat "step10-summary/step10_case${c}_summary.md" | tee -a "$GITHUB_STEP_SUMMARY" || true
           done
           exit $status
 
@@ -316,7 +317,7 @@ jobs:
           fi
           python3 hemerion/scripts/judge_navigation.py "${reports[@]}" \
             --markdown step10-summary/verdict.md --json step10-summary/verdict.json
-          cat step10-summary/verdict.md >> "$GITHUB_STEP_SUMMARY"
+          cat step10-summary/verdict.md | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the tables
         if: always()
