@@ -104,6 +104,8 @@ inline constexpr std::string_view kNavEstimateHeader = "t_s,r00,r01,r02,r10,r11,
 /// `nav_updates.csv`, one row per measurement update, in the order the
 /// filter first applied them. `applied_at_s` minus `t_s` is how late the
 /// measurement was; `replayed_intervals` is the IMU intervals re-run for it.
+/// A row with `applied` and `rejected` both 0 was stopped by the innovation gate; its `nis` is the figure that
+/// exceeded the limit.
 inline constexpr std::string_view kNavUpdatesHeader = "t_s,applied_at_s,kind,applied,rejected,nis,replayed_intervals";
 
 }  // namespace hemerion::examples::log_contract

@@ -713,6 +713,21 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 - [ ] `apps/gnc_flight` with the estimator task; `renode-h743` for WCET and
       stack, and behaviour under scheduling jitter.
 - [ ] Innovation gating and sensor health, through `modules/fault`.
+      **In progress (branch `gnc/step11-innovation-gating`).** Built: the gate
+      in `SquareRootFilter::update` (a measurement whose whole-measurement NIS
+      exceeds its kind's limit is not applied, and the state and factor are
+      untouched; `kNoGate` is the default, so nothing changes unless a limit
+      is set), per-sensor counters inside the filter so a rewind restores them,
+      `GateConfig` / `sensorHealth()` on `NavigationFilter` (unhealthy after N
+      gated in a row, recovered by the first that passes),
+      `navigation_faults.h` (codes 0x0201..0x0203, warnings, in the
+      `FaultRegistry`), and the `gnc.fmu` parameters `gate_nis_gnss`,
+      `gate_nis_baro`, `gate_unhealthy_after` with `updates_gated` and
+      `unhealthy_*` outputs. Not yet: the limits are *not chosen* (16.27 for 3
+      dof and 10.83 for 1 dof, the 0.1 % points, are the textbook starting
+      values, not tuned ones), nothing enables the gate in the Monte Carlo
+      workflow, and case 12 has not been flown with it. Unit tests
+      (`gnc.navigation_filter`, `testGate`) have not run anywhere yet.
 - [ ] Alignment and in-air reinitialisation. Heading initialisation must not
       use GNSS course (2.28 degrees from yaw in a 10 m/s crosswind).
 - [ ] Innovation telemetry to the ground station.

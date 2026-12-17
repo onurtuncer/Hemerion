@@ -297,6 +297,15 @@ private:
     parameter("gyro_bias_walk", &density_[2], "Gyro bias random walk [rad/s/sqrt(s)]");
     parameter("accel_bias_walk", &density_[3], "Accelerometer bias random walk [m/s^2/sqrt(s)]");
     parameter("baro_bias_walk", &density_[4], "Barometer bias random walk [m/sqrt(s)]");
+    parameter("gate_nis_gnss", &gate_nis_gnss_,
+              "Innovation gate on GNSS position and velocity: NIS above this is not applied (3 dof; 16.27 is the 0.1 % "
+              "point). 0: no gate");
+    parameter("gate_nis_baro", &gate_nis_baro_,
+              "Innovation gate on the barometer: NIS above this is not applied (1 dof; 10.83 is the 0.1 % point). 0: no gate");
+    register_integer("gate_unhealthy_after", &gate_unhealthy_after_)
+        .setCausality(causality_t::PARAMETER)
+        .setVariability(variability_t::FIXED)
+        .setDescription("A sensor is unhealthy after this many of its measurements in a row were gated");
     parameter("init_sigma_attitude_rad", &sigma_.attitude_rad, "Initial attitude sigma, world frame [rad]");
     parameter("init_sigma_velocity_m_s", &sigma_.velocity_m_s, "Initial velocity sigma [m/s]");
     parameter("init_sigma_position_m", &sigma_.position_m, "Initial position sigma [m]");
@@ -384,6 +393,10 @@ private:
     counter("baro_samples", &counters_.baro_samples, "BMP390 conversions handed to the filter");
     counter("updates_applied", &counters_.applied, "Measurement updates applied");
     counter("updates_rejected", &counters_.rejected, "Updates the filter refused (non-finite, non-positive S)");
+    counter("updates_gated", &counters_.gated, "Updates stopped by the innovation gate (not applied)");
+    counter("unhealthy_gnss_position", &counters_.unhealthy[0], "1 while the GNSS position is gated, over and over");
+    counter("unhealthy_gnss_velocity", &counters_.unhealthy[1], "1 while the GNSS velocity is gated, over and over");
+    counter("unhealthy_baro", &counters_.unhealthy[2], "1 while the barometer is gated, over and over");
     counter("updates_too_old", &counters_.too_old, "Measurements older than the rewind window: refused");
     counter("rewinds", &counters_.rewinds, "Late measurements applied by rewind and replay");
     const auto mean = [this](const char* name, double* value, const char* description) {
@@ -414,6 +427,18 @@ private:
     }
     qc[12] = density_[4] * density_[4];
     filter_ = std::make_unique<Filter>();
+    GateConfig gate;
+    if (gate_nis_gnss_ > 0.0)
+    {
+      gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kGnssPosition)] = static_cast<float>(gate_nis_gnss_);
+      gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kGnssVelocity)] = static_cast<float>(gate_nis_gnss_);
+    }
+    if (gate_nis_baro_ > 0.0)
+    {
+      gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kBarometer)] = static_cast<float>(gate_nis_baro_);
+    }
+    gate.unhealthyAfter = static_cast<std::uint32_t>(gate_unhealthy_after_ > 0 ? gate_unhealthy_after_ : 0);
+    filter_->setGate(gate);
     if (!filter_->initialise(frame, qc, 0.0, x0, initialCovarianceUpper(x0, sigma_)))
     {
       throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] The initial covariance did not factorise");
@@ -555,6 +580,11 @@ private:
     counters_.imu_samples = static_cast<int>(c.imuSamples);
     counters_.applied = static_cast<int>(c.measurementsApplied);
     counters_.rejected = static_cast<int>(c.measurementsRejected);
+    counters_.gated = static_cast<int>(c.measurementsGated);
+    for (std::size_t k = 0; k < counters_.unhealthy.size(); ++k)
+    {
+      counters_.unhealthy[k] = filter_->sensorHealth(static_cast<MeasurementKind>(k)).unhealthy ? 1 : 0;
+    }
     counters_.too_old = static_cast<int>(c.measurementsTooOld);
     counters_.rewinds = static_cast<int>(c.rewinds);
     for (std::size_t k = 0; k < nis_mean_.size(); ++k)
@@ -585,6 +615,9 @@ private:
   double gnss_horizontal_sigma_m_ = 1.5;
   double gnss_vertical_sigma_m_ = 3.0;
   double gnss_speed_sigma_m_s_ = 0.1;
+  double gate_nis_gnss_ = 0.0;  ///< 0: no gate
+  double gate_nis_baro_ = 0.0;
+  int gate_unhealthy_after_ = 10;
   std::array<double, 5> density_ = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
   InitialSigma sigma_;
   int gps_port_ = 5762;
@@ -616,6 +649,8 @@ private:
     int rejected = 0;
     int too_old = 0;
     int rewinds = 0;
+    int gated = 0;
+    std::array<int, 3> unhealthy{};
   } counters_;
 
   // ---- the board ----

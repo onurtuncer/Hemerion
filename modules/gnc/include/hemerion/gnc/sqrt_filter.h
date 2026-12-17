@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include <etl/array.h>
 
@@ -41,10 +42,31 @@ inline constexpr std::size_t kFrameDim = 12;
 /// Hash of the configuration descriptor the generated code was made from (HEMERION_EKF_CONFIG_HASH).
 [[nodiscard]] std::uint64_t compiledConfigurationHash();
 
+/// The measurements the filter takes; also the index of a sensor's health counters.
+enum class SensorId : std::uint8_t
+{
+  kGnssPosition,
+  kGnssVelocity,
+  kBarometer,
+};
+inline constexpr std::size_t kSensorCount = 3;
+
+/// A gate limit that never trips: every finite NIS passes.
+inline constexpr float kNoGate = std::numeric_limits<float>::infinity();
+
+/// What the gate has done to one sensor's measurements. Part of the filter, so a snapshot restored by a rewind carries
+/// the counts as they stood then.
+struct SensorHealthCounters
+{
+  std::uint32_t consecutiveGated = 0;  ///< measurements gated since the last one applied
+  std::uint32_t totalGated = 0;
+};
+
 struct UpdateResult
 {
   bool applied = false;   ///< false: the measurement was refused and nothing changed
   bool rejected = false;  ///< true: non-finite input, or a non-positive innovation covariance
+  bool gated = false;     ///< true: the innovation was too large for the gate; nothing changed. `nis` is set
   float nis = 0.0F;       ///< z^T S^-1 z of the whole measurement
 };
 
@@ -63,10 +85,18 @@ public:
   [[nodiscard]] bool predict(const float* gyro_rad_s, const float* accel_m_s2, float dt_s);
 
   /// y (3), meas_cov (3 x 3 row-major), both in LCI.
-  UpdateResult updateGnssPosition(const float* y, const float* measCov);
-  UpdateResult updateGnssVelocity(const float* y, const float* measCov);
+  ///
+  /// `gateNis` is the innovation gate: a measurement whose whole-measurement NIS (z^T S^-1 z, the figure in
+  /// UpdateResult::nis) exceeds it is not applied, and UpdateResult::gated is set. The test is made on the same figure
+  /// the update would log, before anything is committed, so a gated measurement leaves the state and the factor
+  /// untouched. kNoGate (the default) applies every valid measurement, as before.
+  UpdateResult updateGnssPosition(const float* y, const float* measCov, float gateNis = kNoGate);
+  UpdateResult updateGnssVelocity(const float* y, const float* measCov, float gateNis = kNoGate);
   /// Pressure altitude [m] and its sigma [m].
-  UpdateResult updateBarometer(float y_m, float sigma_m);
+  UpdateResult updateBarometer(float y_m, float sigma_m, float gateNis = kNoGate);
+
+  /// How often the gate has stopped this sensor's measurements, since initialise().
+  [[nodiscard]] const SensorHealthCounters& health(SensorId sensor) const { return health_[static_cast<std::size_t>(sensor)]; }
 
   [[nodiscard]] const State& state() const { return x_; }
   /// P = S S^T, upper triangle row by row, in double (a diagnostic; not used by the filter).
@@ -75,12 +105,13 @@ public:
   [[nodiscard]] const etl::array<float, kErrorDim * kErrorDim>& factor() const { return S_; }
 
 private:
-  UpdateResult update(const double* z, const double* H, const double* R, std::size_t m);
+  UpdateResult update(SensorId sensor, const double* z, const double* H, const double* R, std::size_t m, float gateNis);
 
   State x_{};
   etl::array<float, kErrorDim * kErrorDim> S_{};
   etl::array<double, kFrameDim> frame_{};
   etl::array<double, kNoiseDim> qcDiag_{};
+  etl::array<SensorHealthCounters, kSensorCount> health_{};
 };
 
 }  // namespace hemerion::gnc

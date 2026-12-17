@@ -27,8 +27,14 @@
 /// delayed by d seconds costs d / dt_imu extra predictions. Both are fine on the H743 host build; the target build
 /// (step 11) is where they are to be measured.
 ///
-/// What is not here: innovation gating, fault logic and alignment (step 11). Every measurement that reaches the
-/// filter is applied unless the update itself refuses it (non-finite input, non-positive innovation covariance).
+/// **Gating (step 11).** With a GateConfig set, a measurement whose NIS exceeds its kind's limit is not applied; the
+/// update reports `gated`, the counters of the sensor in the snapshot move, and `sensorHealth()` says whether the last
+/// `unhealthyAfter` measurements of that sensor were all gated. The decision is part of the in-order run: a rewind
+/// re-makes it, from the snapshot restored, so it too is independent of arrival order. The default gates nothing.
+///
+/// What is not here: fault logic beyond that account (navigation_faults.h maps it onto the FaultRegistry), alignment
+/// and reinitialisation (step 11). Without a gate every measurement that reaches the filter is applied unless the
+/// update itself refuses it (non-finite input, non-positive innovation covariance).
 #pragma once
 
 #include <cstddef>
@@ -53,11 +59,33 @@ struct ImuReading
   etl::array<float, 3> accel_m_s2{};
 };
 
-enum class MeasurementKind : std::uint8_t
+/// The kind of a measurement is the sensor it came from (sqrt_filter.h).
+using MeasurementKind = SensorId;
+
+/// The innovation gate and the health rule built on it (step 11). The default gates nothing, so a filter that is not
+/// told otherwise behaves exactly as it did before the gate existed.
+///
+/// A measurement is gated when its whole-measurement NIS (z^T S^-1 z, 3 degrees of freedom for a GNSS position or
+/// velocity, 1 for the barometer) exceeds the limit for its kind. The limit is a chi-square quantile for the false-alarm
+/// rate the flight can afford: 16.27 (3 dof) and 10.83 (1 dof) are the 0.1 % points. The gate is judged against the
+/// filter's own covariance, which grows while measurements are refused, so a sensor that has been refused for long
+/// enough passes again once the filter is unsure enough to believe it; a filter that has diverged *with* a small
+/// covariance is the case this cannot rescue, and is why `unhealthyAfter` exists (alignment and reinitialisation, the
+/// next item of step 11, are the way back).
+struct GateConfig
 {
-  kGnssPosition,
-  kGnssVelocity,
-  kBarometer,
+  etl::array<float, kSensorCount> nisLimit{kNoGate, kNoGate, kNoGate};  ///< indexed by SensorId
+  /// A sensor is unhealthy while this many of its measurements in a row have been gated; it recovers with the first
+  /// one that passes.
+  std::uint32_t unhealthyAfter = 10;
+};
+
+/// The gate's account of one sensor, for the fault logic.
+struct SensorHealth
+{
+  std::uint32_t consecutiveGated = 0;
+  std::uint32_t totalGated = 0;
+  bool unhealthy = false;
 };
 
 /// What became of a measurement handed to the filter.
@@ -88,6 +116,7 @@ struct NavigationCounters
   std::uint32_t predictFailures = 0;
   std::uint32_t measurementsApplied = 0;
   std::uint32_t measurementsRejected = 0;  ///< refused by the update itself
+  std::uint32_t measurementsGated = 0;     ///< stopped by the innovation gate (not counted as applied or rejected)
   std::uint32_t measurementsTooOld = 0;
   std::uint32_t measurementsBufferFull = 0;
   std::uint32_t rewinds = 0;            ///< measurements that arrived after the filter had passed their time
@@ -126,6 +155,24 @@ public:
   }
 
   [[nodiscard]] bool initialised() const { return !nodes_.empty(); }
+
+  /// Set the gate. Call it before the first measurement: a change later is applied to measurements from then on, and
+  /// to those a rewind re-runs, so the estimate would no longer be the in-order one for the earlier ones.
+  void setGate(const GateConfig& gate) { gate_ = gate; }
+  [[nodiscard]] const GateConfig& gate() const { return gate_; }
+
+  /// The gate's account of `kind` as of the current estimate.
+  [[nodiscard]] SensorHealth sensorHealth(MeasurementKind kind) const
+  {
+    SensorHealth h;
+    if (nodes_.empty())
+      return h;
+    const SensorHealthCounters& c = nodes_.back().filter.health(kind);
+    h.consecutiveGated = c.consecutiveGated;
+    h.totalGated = c.totalGated;
+    h.unhealthy = gate_.unhealthyAfter > 0 && c.consecutiveGated >= gate_.unhealthyAfter;
+    return h;
+  }
 
   /// Propagate to the sample's time, applying every buffered measurement that falls in the interval. A sample stamped
   /// exactly at the initial time is not a step: it becomes the reading the first interval averages with.
@@ -301,16 +348,17 @@ private:
   void apply(SquareRootFilter& f, Measurement& m, double intervalEnd_s)
   {
     UpdateResult r;
+    const float limit = gate_.nisLimit[static_cast<std::size_t>(m.kind)];
     switch (m.kind)
     {
       case MeasurementKind::kGnssPosition:
-        r = f.updateGnssPosition(m.lci.y.data(), m.lci.cov.data());
+        r = f.updateGnssPosition(m.lci.y.data(), m.lci.cov.data(), limit);
         break;
       case MeasurementKind::kGnssVelocity:
-        r = f.updateGnssVelocity(m.lci.y.data(), m.lci.cov.data());
+        r = f.updateGnssVelocity(m.lci.y.data(), m.lci.cov.data(), limit);
         break;
       case MeasurementKind::kBarometer:
-        r = f.updateBarometer(m.baroAltitude_m, m.baroSigma_m);
+        r = f.updateBarometer(m.baroAltitude_m, m.baroSigma_m, limit);
         break;
     }
     if (m.reported)
@@ -318,6 +366,8 @@ private:
     m.reported = true;
     if (r.applied)
       ++counters_.measurementsApplied;
+    else if (r.gated)
+      ++counters_.measurementsGated;
     else
       ++counters_.measurementsRejected;
     if (!applied_.full())
@@ -346,6 +396,7 @@ private:
   }
 
   LciFrame frame_;
+  GateConfig gate_;
   etl::circular_buffer<Node, kHistory> nodes_;
   etl::vector<Measurement, kMeasurements> measurements_;
   etl::vector<AppliedUpdate, kApplied> applied_;
