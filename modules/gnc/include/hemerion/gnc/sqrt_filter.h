@@ -96,7 +96,10 @@ public:
   UpdateResult updateBarometer(float y_m, float sigma_m, float gateNis = kNoGate);
 
   /// How often the gate has stopped this sensor's measurements, since initialise().
-  [[nodiscard]] const SensorHealthCounters& health(SensorId sensor) const { return health_[static_cast<std::size_t>(sensor)]; }
+  [[nodiscard]] const SensorHealthCounters& health(SensorId sensor) const
+  {
+    return health_[static_cast<std::size_t>(sensor)];
+  }
 
   [[nodiscard]] const State& state() const { return x_; }
   /// P = S S^T, upper triangle row by row, in double (a diagnostic; not used by the filter).

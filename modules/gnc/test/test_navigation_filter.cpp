@@ -303,7 +303,8 @@ void testGate()
   Nav late;
   start(late, true);
   fly(late, 1, 30);
-  check(late.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kApplied, "gate: late measurement accepted for a rewind");
+  check(late.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kApplied,
+        "gate: late measurement accepted for a rewind");
   check(late.counters().rewinds == 1 && late.counters().measurementsGated == 1, "gate: gated after a rewind");
   check(maxStateDifference(late.filter(), withBad.filter()) == 0.0, "gate: late equals on time");
   check(late.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 1, "gate: counters survive a rewind once");
@@ -328,7 +329,8 @@ void testGate()
   // The same pressure with a sigma wide enough to believe it passes the gate and clears the count.
   check(nav.addBarometer(0.355, kBadPa, 1.0e6F) == FusionStatus::kApplied, "gate: wide measurement accepted");
   updateNavigationFaults(nav, registry);
-  check(nav.counters().measurementsApplied == 1 && nav.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 0 &&
+  check(nav.counters().measurementsApplied == 1 &&
+            nav.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 0 &&
             !registry.is_active(kFaultBarometerUnhealthy),
         "gate: recovered by the first measurement that passes");
   check(nav.sensorHealth(MeasurementKind::kBarometer).totalGated == 3, "gate: the total keeps the history");

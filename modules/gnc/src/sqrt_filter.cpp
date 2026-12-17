@@ -250,7 +250,12 @@ bool SquareRootFilter::predict(const float* gyro, const float* accel, float dt)
   return true;
 }
 
-UpdateResult SquareRootFilter::update(SensorId sensor, const double* z, const double* H, const double* R, std::size_t m, float gateNis)
+UpdateResult SquareRootFilter::update(SensorId sensor,
+                                      const double* z,
+                                      const double* H,
+                                      const double* R,
+                                      std::size_t m,
+                                      float gateNis)
 {
   UpdateResult out;
   out.rejected = true;

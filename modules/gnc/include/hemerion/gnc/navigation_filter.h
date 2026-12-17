@@ -66,15 +66,15 @@ using MeasurementKind = SensorId;
 /// told otherwise behaves exactly as it did before the gate existed.
 ///
 /// A measurement is gated when its whole-measurement NIS (z^T S^-1 z, 3 degrees of freedom for a GNSS position or
-/// velocity, 1 for the barometer) exceeds the limit for its kind. The limit is a chi-square quantile for the false-alarm
-/// rate the flight can afford: 16.27 (3 dof) and 10.83 (1 dof) are the 0.1 % points. The gate is judged against the
-/// filter's own covariance, which grows while measurements are refused, so a sensor that has been refused for long
-/// enough passes again once the filter is unsure enough to believe it; a filter that has diverged *with* a small
-/// covariance is the case this cannot rescue, and is why `unhealthyAfter` exists (alignment and reinitialisation, the
-/// next item of step 11, are the way back).
+/// velocity, 1 for the barometer) exceeds the limit for its kind. The limit is a chi-square quantile for the
+/// false-alarm rate the flight can afford: 16.27 (3 dof) and 10.83 (1 dof) are the 0.1 % points. The gate is judged
+/// against the filter's own covariance, which grows while measurements are refused, so a sensor that has been refused
+/// for long enough passes again once the filter is unsure enough to believe it; a filter that has diverged *with* a
+/// small covariance is the case this cannot rescue, and is why `unhealthyAfter` exists (alignment and reinitialisation,
+/// the next item of step 11, are the way back).
 struct GateConfig
 {
-  etl::array<float, kSensorCount> nisLimit{kNoGate, kNoGate, kNoGate};  ///< indexed by SensorId
+  etl::array<float, kSensorCount> nisLimit{ kNoGate, kNoGate, kNoGate };  ///< indexed by SensorId
   /// A sensor is unhealthy while this many of its measurements in a row have been gated; it recovers with the first
   /// one that passes.
   std::uint32_t unhealthyAfter = 10;

@@ -297,11 +297,14 @@ private:
     parameter("gyro_bias_walk", &density_[2], "Gyro bias random walk [rad/s/sqrt(s)]");
     parameter("accel_bias_walk", &density_[3], "Accelerometer bias random walk [m/s^2/sqrt(s)]");
     parameter("baro_bias_walk", &density_[4], "Barometer bias random walk [m/sqrt(s)]");
-    parameter("gate_nis_gnss", &gate_nis_gnss_,
+    parameter("gate_nis_gnss",
+              &gate_nis_gnss_,
               "Innovation gate on GNSS position and velocity: NIS above this is not applied (3 dof; 16.27 is the 0.1 % "
               "point). 0: no gate");
-    parameter("gate_nis_baro", &gate_nis_baro_,
-              "Innovation gate on the barometer: NIS above this is not applied (1 dof; 10.83 is the 0.1 % point). 0: no gate");
+    parameter("gate_nis_baro",
+              &gate_nis_baro_,
+              "Innovation gate on the barometer: NIS above this is not applied (1 dof; 10.83 is the 0.1 % point). 0: "
+              "no gate");
     register_integer("gate_unhealthy_after", &gate_unhealthy_after_)
         .setCausality(causality_t::PARAMETER)
         .setVariability(variability_t::FIXED)
