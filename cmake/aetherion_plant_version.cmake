@@ -35,10 +35,10 @@
 
 set(HEMERION_AETHERION_DYNAMICS_VERSION 0.18.0)
 
-# The pinned revision: Aetherion main at the v0.18.2 merge (PR #120). Read by .github/workflows as well, so keep each on
+# The pinned revision: Aetherion main at the v0.21.0 merge (PR #161). Read by .github/workflows as well, so keep each on
 # one line in this form.
-set(HEMERION_AETHERION_PIN_VERSION 0.18.2)
-set(HEMERION_AETHERION_PIN_COMMIT 49e75b814534e6d58c9216a52df2fb7151dfd2f9)
+set(HEMERION_AETHERION_PIN_VERSION 0.21.0)
+set(HEMERION_AETHERION_PIN_COMMIT b1c876ec05441f1ca12ad08b4604ab3709ff984d)
 
 # Fails configure if the plant FMU at <fmu_path> comes from an Aetherion install older than
 # HEMERION_AETHERION_DYNAMICS_VERSION; <example> names the caller in the messages.
