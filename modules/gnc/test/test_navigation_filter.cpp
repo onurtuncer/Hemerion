@@ -278,7 +278,7 @@ void testGate()
   Nav without;
   start(withBad, true);
   start(without, true);
-  check(withBad.addBarometer(0.105, kBadPa, 1.0F) == FusionStatus::kPending, "gate: pending");
+  check(withBad.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kPending, "gate: pending");
   fly(withBad, 1, 30);
   fly(without, 1, 30);
   check(withBad.counters().measurementsGated == 1 && withBad.counters().measurementsApplied == 0 &&
@@ -294,7 +294,7 @@ void testGate()
   // 2. Without a gate the same measurement is applied: the gate is what stopped it.
   Nav open;
   start(open, false);
-  open.addBarometer(0.105, kBadPa, 1.0F);
+  open.addBarometer(0.10, kBadPa, 1.0F);
   fly(open, 1, 30);
   check(open.counters().measurementsApplied == 1 && open.counters().measurementsGated == 0, "gate: off by default");
   check(maxStateDifference(open.filter(), without.filter()) > 0.0, "gate: the ungated measurement moved the state");
@@ -303,7 +303,7 @@ void testGate()
   Nav late;
   start(late, true);
   fly(late, 1, 30);
-  check(late.addBarometer(0.105, kBadPa, 1.0F) == FusionStatus::kApplied, "gate: late measurement accepted for a rewind");
+  check(late.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kApplied, "gate: late measurement accepted for a rewind");
   check(late.counters().rewinds == 1 && late.counters().measurementsGated == 1, "gate: gated after a rewind");
   check(maxStateDifference(late.filter(), withBad.filter()) == 0.0, "gate: late equals on time");
   check(late.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 1, "gate: counters survive a rewind once");
