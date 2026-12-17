@@ -108,7 +108,7 @@ jobs:
             -DAETHERION_BUILD_TESTS=OFF -DAETHERION_BUILD_FMUS=ON -DAETHERION_INSTALL=ON \
             -DAETHERION_BUILD_SIMULATION=ON -DAETHERION_BUILD_EXAMPLES=ON \
             -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/aetherion-install"
-          # The compiled components, not the aggregate: since Aetherion's ADR-0001 split (v0.19) `Aetherion` is an INTERFACE
+          # The compiled components, not the aggregate: since Aetherion's ADR-0001 split `Aetherion` is an INTERFACE
           # library with no build rule, so `--target Aetherion` fails (ninja: unknown target). Estimation and Replay are
           # header-only and come in through the targets below.
           cmake --build build/pinned --target \
