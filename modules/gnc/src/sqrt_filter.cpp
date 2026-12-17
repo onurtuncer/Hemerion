@@ -180,6 +180,7 @@ bool SquareRootFilter::initialise(const double* frame, const double* qcDiag, con
     frame_[i] = frame[i];
   for (std::size_t i = 0; i < kNoiseDim; ++i)
     qcDiag_[i] = qcDiag[i];
+  health_ = {};
   etl::array<double, n * n> P{};
   std::size_t k = 0;
   for (std::size_t i = 0; i < n; ++i)
@@ -249,7 +250,12 @@ bool SquareRootFilter::predict(const float* gyro, const float* accel, float dt)
   return true;
 }
 
-UpdateResult SquareRootFilter::update(const double* z, const double* H, const double* R, std::size_t m)
+UpdateResult SquareRootFilter::update(SensorId sensor,
+                                      const double* z,
+                                      const double* H,
+                                      const double* R,
+                                      std::size_t m,
+                                      float gateNis)
 {
   UpdateResult out;
   out.rejected = true;
@@ -322,6 +328,20 @@ UpdateResult SquareRootFilter::update(const double* z, const double* H, const do
     }
   }
 
+  // The gate. `nis` is the whole-measurement z^T S^-1 z, finished before anything is committed (S and delta are local
+  // copies), so a gated measurement leaves x_ and S_ as they were. A non-finite nis is not a gate case: it falls
+  // through to the refusal below.
+  SensorHealthCounters& counters = health_[static_cast<std::size_t>(sensor)];
+  if (std::isfinite(nis) && nis > gateNis)
+  {
+    out.rejected = false;
+    out.gated = true;
+    out.nis = nis;
+    ++counters.consecutiveGated;
+    ++counters.totalGated;
+    return out;
+  }
+
   etl::array<double, HEMERION_EKF_RETRACT_N_IN> rin{};
   for (std::size_t i = 0; i < kStateDim; ++i)
     rin[HEMERION_EKF_RETRACT_IN_STATE + i] = static_cast<double>(x_[i]);
@@ -339,10 +359,11 @@ UpdateResult SquareRootFilter::update(const double* z, const double* H, const do
   out.applied = true;
   out.rejected = false;
   out.nis = nis;
+  counters.consecutiveGated = 0;
   return out;
 }
 
-UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* measCov)
+UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* measCov, float gateNis)
 {
   etl::array<double, HEMERION_EKF_GNSS_POSITION_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
@@ -353,13 +374,15 @@ UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* m
     in[HEMERION_EKF_GNSS_POSITION_IN_MEAS_COV + i] = static_cast<double>(measCov[i]);
   etl::array<double, HEMERION_EKF_GNSS_POSITION_N_OUT> o{};
   hemerion_ekf_gnss_position(in.data(), o.data());
-  return update(o.data() + HEMERION_EKF_GNSS_POSITION_OUT_Z,
+  return update(SensorId::kGnssPosition,
+                o.data() + HEMERION_EKF_GNSS_POSITION_OUT_Z,
                 o.data() + HEMERION_EKF_GNSS_POSITION_OUT_H,
                 o.data() + HEMERION_EKF_GNSS_POSITION_OUT_R,
-                3);
+                3,
+                gateNis);
 }
 
-UpdateResult SquareRootFilter::updateGnssVelocity(const float* y, const float* measCov)
+UpdateResult SquareRootFilter::updateGnssVelocity(const float* y, const float* measCov, float gateNis)
 {
   etl::array<double, HEMERION_EKF_GNSS_VELOCITY_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
@@ -370,13 +393,15 @@ UpdateResult SquareRootFilter::updateGnssVelocity(const float* y, const float* m
     in[HEMERION_EKF_GNSS_VELOCITY_IN_MEAS_COV + i] = static_cast<double>(measCov[i]);
   etl::array<double, HEMERION_EKF_GNSS_VELOCITY_N_OUT> o{};
   hemerion_ekf_gnss_velocity(in.data(), o.data());
-  return update(o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_Z,
+  return update(SensorId::kGnssVelocity,
+                o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_Z,
                 o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_H,
                 o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_R,
-                3);
+                3,
+                gateNis);
 }
 
-UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m)
+UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m, float gateNis)
 {
   etl::array<double, HEMERION_EKF_BAROMETER_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
@@ -387,10 +412,12 @@ UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m)
     in[HEMERION_EKF_BAROMETER_IN_FRAME + i] = frame_[i];
   etl::array<double, HEMERION_EKF_BAROMETER_N_OUT> o{};
   hemerion_ekf_barometer(in.data(), o.data());
-  return update(o.data() + HEMERION_EKF_BAROMETER_OUT_Z,
+  return update(SensorId::kBarometer,
+                o.data() + HEMERION_EKF_BAROMETER_OUT_Z,
                 o.data() + HEMERION_EKF_BAROMETER_OUT_H,
                 o.data() + HEMERION_EKF_BAROMETER_OUT_R,
-                1);
+                1,
+                gateNis);
 }
 
 void SquareRootFilter::covarianceUpper(double* out) const

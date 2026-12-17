@@ -22,7 +22,7 @@ add_test(NAME gnc.conversions COMMAND test_hemerion_gnc_conversions)
 set_tests_properties(gnc.conversions PROPERTIES LABELS "unit")
 
 add_executable(test_hemerion_gnc_navigation test_navigation_filter.cpp)
-target_link_libraries(test_hemerion_gnc_navigation PRIVATE hemerion_gnc)
+target_link_libraries(test_hemerion_gnc_navigation PRIVATE hemerion_gnc hemerion_fault)
 add_test(NAME gnc.navigation_filter COMMAND test_hemerion_gnc_navigation)
 set_tests_properties(gnc.navigation_filter PROPERTIES LABELS "unit")
 

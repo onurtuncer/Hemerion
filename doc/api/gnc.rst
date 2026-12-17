@@ -58,3 +58,12 @@ rewinds to a stored snapshot and replays, so the estimate does not depend on
 arrival order.
 
 .. doxygenfile:: hemerion/gnc/navigation_filter.h
+
+
+Navigation faults
+=================
+
+The innovation gate's sensor-health account (consecutive and total gated
+measurements per sensor) reported as warnings into the fault registry.
+
+.. doxygenfile:: hemerion/gnc/navigation_faults.h

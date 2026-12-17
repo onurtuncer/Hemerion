@@ -12,6 +12,9 @@
 # Step 10: src/geodesy.cpp and src/lci_frame.cpp bring measurements into the launch-centred inertial frame;
 # include/hemerion/gnc/navigation_filter.h runs the filter in the loop, with delayed-measurement rewind and replay.
 #
+# Step 11: the innovation gate (sqrt_filter.h, navigation_filter.h) and navigation_faults.h, its health account in the
+# FaultRegistry.
+#
 # The hash of the generated code is compiled in (hemerion::gnc::compiledConfigurationHash()) and gates the replay test.
 # ------------------------------------------------------------------------------
 
@@ -25,7 +28,8 @@ add_library(
 target_include_directories(hemerion_gnc PUBLIC include)
 target_include_directories(hemerion_gnc PRIVATE src "${PROJECT_SOURCE_DIR}/cmake/Safety")
 target_compile_features(hemerion_gnc PUBLIC cxx_std_23)
-target_link_libraries(hemerion_gnc PUBLIC etl::etl)
+# hemerion_fault: include/hemerion/gnc/navigation_faults.h puts the innovation gate's sensor health into its registry.
+target_link_libraries(hemerion_gnc PUBLIC etl::etl hemerion_fault)
 
 # The GNC FMU (fmu/) links this library into a shared object, which on Linux needs position-independent code.
 if(HEMERION_BUILD_FMU)

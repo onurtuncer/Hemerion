@@ -19,7 +19,9 @@
 #include <numbers>
 #include <print>
 
+#include "hemerion/fault/fault_registry.h"
 #include "hemerion/gnc/lci_frame.h"
+#include "hemerion/gnc/navigation_faults.h"
 #include "hemerion/gnc/navigation_filter.h"
 #include "hemerion/gnc/sqrt_filter.h"
 
@@ -248,6 +250,92 @@ void testWindowAndRefusals()
   check(nav.counters().measurementsTooOld == 2 && nav.counters().measurementsBufferFull == 1, "refusals counted");
 }
 
+/// The innovation gate (step 11): a measurement far outside its innovation is not applied and leaves the filter exactly
+/// as it was; the decision is the same whether the measurement arrives on time or after a rewind; and the health
+/// account follows, through to the FaultRegistry.
+void testGate()
+{
+  const Setup s;
+  GateConfig gate;
+  gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kBarometer)] = 10.83F;
+  gate.unhealthyAfter = 3;
+
+  // 50 kPa is a pressure altitude of about 5.5 km; the filter is at 3 km and the barometer sigma is 1 m.
+  constexpr double kBadPa = 50000.0;
+  const auto start = [&](Nav& nav, bool gated) {
+    if (gated)
+      nav.setGate(gate);
+    check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "gate: initialise");
+    nav.addImu(imuAt(0));
+  };
+  const auto fly = [](Nav& nav, std::size_t from, std::size_t to) {
+    for (std::size_t k = from; k <= to; ++k)
+      nav.addImu(imuAt(k));
+  };
+
+  // 1. Gated: counted, reported, and the estimate is the one of a filter that never saw the measurement.
+  Nav withBad;
+  Nav without;
+  start(withBad, true);
+  start(without, true);
+  check(withBad.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kPending, "gate: pending");
+  fly(withBad, 1, 30);
+  fly(without, 1, 30);
+  check(withBad.counters().measurementsGated == 1 && withBad.counters().measurementsApplied == 0 &&
+            withBad.counters().measurementsRejected == 0,
+        "gate: counted as gated, not applied or rejected");
+  check(withBad.appliedUpdates().size() == 1 && withBad.appliedUpdates()[0].result.gated &&
+            !withBad.appliedUpdates()[0].result.applied && withBad.appliedUpdates()[0].result.nis > 10.83F,
+        "gate: reported as gated, with its NIS");
+  check(maxStateDifference(withBad.filter(), without.filter()) == 0.0, "gate: a gated measurement changes nothing");
+  const SensorHealth h1 = withBad.sensorHealth(MeasurementKind::kBarometer);
+  check(h1.consecutiveGated == 1 && h1.totalGated == 1 && !h1.unhealthy, "gate: one gated is not yet unhealthy");
+
+  // 2. Without a gate the same measurement is applied: the gate is what stopped it.
+  Nav open;
+  start(open, false);
+  open.addBarometer(0.10, kBadPa, 1.0F);
+  fly(open, 1, 30);
+  check(open.counters().measurementsApplied == 1 && open.counters().measurementsGated == 0, "gate: off by default");
+  check(maxStateDifference(open.filter(), without.filter()) > 0.0, "gate: the ungated measurement moved the state");
+
+  // 3. The decision does not depend on arrival order: late (rewind) equals on time (held until the IMU arrives).
+  Nav late;
+  start(late, true);
+  fly(late, 1, 30);
+  check(late.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kApplied,
+        "gate: late measurement accepted for a rewind");
+  check(late.counters().rewinds == 1 && late.counters().measurementsGated == 1, "gate: gated after a rewind");
+  check(maxStateDifference(late.filter(), withBad.filter()) == 0.0, "gate: late equals on time");
+  check(late.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 1, "gate: counters survive a rewind once");
+
+  // 4. Health: unhealthy after three in a row, raised in the registry, recovered by the first measurement that passes.
+  hemerion::fault::FaultRegistry registry;
+  check(registerNavigationFaults(registry) == hemerion::fault::FaultRegistryError::kNone, "gate: faults registered");
+  Nav nav;
+  start(nav, true);
+  fly(nav, 1, 10);
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    fly(nav, 11 + 10 * i, 20 + 10 * i);
+    check(nav.addBarometer(0.105 + 0.1 * static_cast<double>(i), kBadPa, 1.0F) == FusionStatus::kApplied,
+          "gate: rewound");
+    updateNavigationFaults(nav, registry);
+    check(registry.is_active(kFaultBarometerUnhealthy) == (i == 2), "gate: fault raised on the third");
+  }
+  check(nav.sensorHealth(MeasurementKind::kBarometer).unhealthy, "gate: unhealthy after three in a row");
+  check(!nav.sensorHealth(MeasurementKind::kGnssPosition).unhealthy && !registry.is_active(kFaultGnssPositionUnhealthy),
+        "gate: other sensors unaffected");
+  // The same pressure with a sigma wide enough to believe it passes the gate and clears the count.
+  check(nav.addBarometer(0.355, kBadPa, 1.0e6F) == FusionStatus::kApplied, "gate: wide measurement accepted");
+  updateNavigationFaults(nav, registry);
+  check(nav.counters().measurementsApplied == 1 &&
+            nav.sensorHealth(MeasurementKind::kBarometer).consecutiveGated == 0 &&
+            !registry.is_active(kFaultBarometerUnhealthy),
+        "gate: recovered by the first measurement that passes");
+  check(nav.sensorHealth(MeasurementKind::kBarometer).totalGated == 3, "gate: the total keeps the history");
+}
+
 }  // namespace
 
 int main()
@@ -255,6 +343,7 @@ int main()
   testDelayedEqualsOnTime();
   testOrderMatchesManualSequence();
   testWindowAndRefusals();
+  testGate();
   std::println("{} failures", fails());
   return fails() == 0 ? 0 : 1;
 }
