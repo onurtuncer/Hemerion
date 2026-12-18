@@ -683,7 +683,7 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       sample inside 3 sigma; NIS 2.65 / 2.83 / 0.12; one fix too old (t = 0).
       With `--gps-latency 0.3`: 392 updates applied by rewind, z rms
       0.98 / 0.84. Two runs give byte-identical estimates; the integration
-      workflow checks that. Diagrams: `doc/gnc_navigation.rst`.
+      workflow checks that. Diagrams: `doc/explanation/gnc_navigation.rst`.
 - [x] Seeded Monte Carlo batch over the hosts (`--seed`) (2026-12-07):
       `scripts/run_navigation_batch.py` flies `f16_trim_cosim --gnc` per seed
       (cases 11 and 12; 13.x waits for `--gnc` in `f16_autopilot_cosim`),
@@ -697,7 +697,7 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       reaches 12-14 deg, in calm air too) overconfident; errors 0.39 m,
       0.023 m/s, 2.5 deg rms. Case 12 diverges in every seed (baro NIS 91: the
       BMP390 below its rated floor taken at face value with no GNSS and no
-      gating). Tables and reading: `doc/gnc_navigation.rst`, "Monte Carlo
+      gating). Tables and reading: `doc/explanation/gnc_navigation.rst`, "Monte Carlo
       batch". `compare_navigation.py`'s rotation log is now finite near
       180 deg (it was dividing by sin of the angle).
 - [ ] Judge on the cases already named in `TODO.md`: case 11 baseline, case 12

@@ -35,7 +35,7 @@ and the autopilot example **reuses the `f16_flight_computer` executable** rather
 
   Docs closed out: the example README carries the case-12 section with the figures above and the
   verification/regeneration commands, both file headers and the in-band comments cover both cases,
-  the `examples/README.md` row names both, and the Sphinx page exists (`doc/f16_trim_ecos_cosim.rst`,
+  the `examples/README.md` row names both, and the Sphinx page exists (`doc/explanation/f16_trim_ecos_cosim.rst`,
   in the toctree; parse-checked only — no Doxygen on this machine, so the full Sphinx build is CI's).
 
   The BMP390 rating question is decided and done: the FMU now counts out-of-rating conversions on two

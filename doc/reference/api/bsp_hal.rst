@@ -32,8 +32,8 @@ pretending. The same principle applies across the layer.
 
 .. seealso::
 
-   :doc:`../bsp_freertos_wiring` for how these calls are reached from a running
-   FreeRTOS system, and :doc:`../swil_windows_setup` for running firmware built
+   :doc:`/explanation/bsp_freertos_wiring` for how these calls are reached from a running
+   FreeRTOS system, and :doc:`/how-to/swil_windows_setup` for running firmware built
    against this BSP under Renode.
 
 Board initialisation

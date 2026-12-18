@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # License-Filename: LICENSE
 # ------------------------------------------------------------------------------
-"""Check that doc/api/ documents every public header, exactly once.
+"""Check that doc/reference/api/ documents every public header, exactly once.
 
 The API reference pages name their headers by hand, which is what lets them be
 grouped and introduced rather than dumped alphabetically -- and which means a
@@ -17,7 +17,7 @@ This script closes that gap by comparing two sets:
 
   * every public header in the tree -- anything under a module's, BSP's or
     simulation library's ``include/``, minus the exclusions Doxygen applies;
-  * every header named by a ``.. doxygenfile::`` directive under ``doc/api/``.
+  * every header named by a ``.. doxygenfile::`` directive under ``doc/reference/api/``.
 
 and failing if either side has an entry the other does not, or if a header is
 named by more than one directive (which produces genuinely duplicated
@@ -75,7 +75,7 @@ def public_headers(root: pathlib.Path) -> set[pathlib.Path]:
 def documented_headers(root: pathlib.Path) -> tuple[dict[str, list[str]], list[str]]:
     """Map each doxygenfile target to the pages naming it, plus unresolvable ones."""
     targets: dict[str, list[str]] = {}
-    for page in sorted((root / "doc" / "api").glob("*.rst")):
+    for page in sorted((root / "doc" / "reference" / "api").glob("*.rst")):
         text = page.read_text(encoding="utf-8")
         for match in DIRECTIVE.finditer(text):
             targets.setdefault(match.group("target"), []).append(page.name)
@@ -109,7 +109,7 @@ def main() -> int:
     undocumented = sorted(headers - set(documented))
     if undocumented:
         problems.append(
-            "public headers with no page in doc/api/ (add a section for each):\n  "
+            "public headers with no page in doc/reference/api/ (add a section for each):\n  "
             + "\n  ".join(undocumented)
         )
 

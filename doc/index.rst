@@ -25,50 +25,42 @@ Flight Dynamics with Spatial Vector Algebra
    <a href="mailto:onur.tuncer@itu.edu.tr">onur.tuncer@itu.edu.tr</a><br>
    <strong>Version:</strong> 0.8.7 (May 13th, 2026)</p>
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Getting started
+How this documentation is organised
+-----------------------------------
 
-   led_blink_tutorial
-   swil_windows_setup
+The pages follow the `Diátaxis <https://diataxis.fr>`_ framework, which sorts
+documentation by what the reader needs at that moment:
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Sensor models
+.. list-table::
+   :header-rows: 1
+   :widths: 18 32 50
 
-   sensor_models
+   * - Section
+     - You are
+     - It gives you
+   * - :ref:`tutorials`
+     - learning
+     - a guided lesson that ends with something working
+   * - :ref:`how-to`
+     - doing a task
+     - steps to a specific goal
+   * - :ref:`reference`
+     - looking something up
+     - dry, complete, structured facts
+   * - :ref:`explanation`
+     - trying to understand
+     - background, design reasoning and results
 
-.. toctree::
-   :maxdepth: 2
-   :caption: Co-simulation examples
-
-   rocket_gps_ecos_cosim
-   f16_trim_ecos_cosim
-   f16_autopilot_ecos_cosim
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Navigation
-
-   gnc_navigation
-
-.. toctree::
-   :maxdepth: 2
-   :caption: BSP internals
-
-   bsp_freertos_wiring
+A page belongs to one section only. When a page starts to serve two needs, it is
+split and the halves link to each other.
 
 .. toctree::
    :maxdepth: 2
-   :caption: API reference
 
-   api/index
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Code quality
-
-   generated/metrixpp_report
+   tutorials/index
+   how-to/index
+   reference/index
+   explanation/index
 
 Indices
 =======

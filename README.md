@@ -72,7 +72,7 @@ driver — so a wire-protocol change cannot land on only one side.
 | `imu/` | Generic MEMS IMU | SPI, command byte + auto-increment register map (ADIS16470 / ICM-42688 / BMI088 shape) | Simulator is an SPI peripheral on `sim/spi_shm` |
 | `gps/` | u-blox-class receiver | UBX (`NAV-PVT`) and NMEA over UART/UDP | COCOM-limited; parsers and emitter unit-tested both directions |
 
-See [`doc/sensor_models.rst`](doc/sensor_models.rst) for the model details and
+See [`doc/explanation/sensor_models.rst`](doc/explanation/sensor_models.rst) for the model details and
 [`modules/README.md`](modules/README.md) for per-module build status.
 
 ---
@@ -282,15 +282,16 @@ single command produces the whole site including the API reference. The CMake
 route (`-DHEMERION_BUILD_DOCS=ON`) runs the same two steps as an explicit target.
 
 Adding a public header? `doc/check_api_coverage.py` fails CI until an
-`api/` page documents it.
+`doc/reference/api/` page documents it.
 
 Guides worth starting from:
 
-- [`doc/led_blink_tutorial.rst`](doc/led_blink_tutorial.rst) — first firmware build, end to end
-- [`doc/sensor_models.rst`](doc/sensor_models.rst) — how the hardware-simulator FMUs are built
-- [`doc/rocket_gps_ecos_cosim.rst`](doc/rocket_gps_ecos_cosim.rst) — the Ecos co-simulation walkthrough
-- [`doc/bsp_freertos_wiring.rst`](doc/bsp_freertos_wiring.rst) — how the BSP wires FreeRTOS to the H743
-- [`doc/swil_windows_setup.rst`](doc/swil_windows_setup.rst) — Renode under WSL2 on Windows
+- [`doc/tutorials/led_blink.rst`](doc/tutorials/led_blink.rst) — first firmware build, end to end
+- [`doc/explanation/sensor_models.rst`](doc/explanation/sensor_models.rst) — how the hardware-simulator FMUs are built
+- [`doc/how-to/run_rocket_gps_cosim.rst`](doc/how-to/run_rocket_gps_cosim.rst) — build and run the Ecos co-simulation
+- [`doc/explanation/rocket_gps_ecos_cosim.rst`](doc/explanation/rocket_gps_ecos_cosim.rst) — what that co-simulation couples and why
+- [`doc/explanation/bsp_freertos_wiring.rst`](doc/explanation/bsp_freertos_wiring.rst) — how the BSP wires FreeRTOS to the H743
+- [`doc/how-to/swil_windows_setup.rst`](doc/how-to/swil_windows_setup.rst) — Renode under WSL2 on Windows
 
 ---
 
@@ -424,7 +425,7 @@ One host tool per simulated part, so that `--target` list grows with
 `tests/swil/`. `HEMERION_SWIL_STRICT=1` makes a missing artefact fail rather
 than skip — without it, ctest scores a skipped pytest as a pass. See
 [`tests/README.md`](tests/README.md) for the full harness, and
-[`doc/swil_windows_setup.rst`](doc/swil_windows_setup.rst) for the WSL2 setup
+[`doc/how-to/swil_windows_setup.rst`](doc/how-to/swil_windows_setup.rst) for the WSL2 setup
 Windows machines need.
 
 ---

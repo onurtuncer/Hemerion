@@ -52,6 +52,11 @@ maneuvers — 13.3 and 13.4 especially — excite exactly those states with
 every stack in band throughout. These are the runs the EKF in ``modules/gnc``
 will be exercised on.
 
+.. seealso::
+
+   To build and run this example, see :ref:`f16_autopilot_ecos_howto`.
+
+
 The loop, and the delay that cannot be removed
 ----------------------------------------------
 
@@ -167,50 +172,6 @@ Unpaced, default configuration:
        45.07°, altitude held
      - participants read 1934–1992 ft at t = 60 s
 
-Verifying
----------
-
-``verify_trajectory.py`` makes two kinds of check. The NESC-reference
-envelope works as in :ref:`f16_trim_ecos_cosim` — participants' own
-disagreement as the slack, unequal windows handled by per-sample coverage.
-New here is **the commanded response**, which the envelope alone cannot
-carry: the participants' altitude spread plus a sensible floor is wider than
-13.1's 100 ft step, so a run that never climbed could still sit inside the
-envelope. Each case asserts its own response with bounds taken from what the
-participants themselves achieve — 13.2's band accepts 275–285.5 kt because
-"reached 277 exactly" would fail two of the three published solutions, and
-13.4 is judged at t = 60 s, past which the flat-earth deviation formula
-itself drifts (``sim_05`` reads 1817 ft at 239.9 s). The hold quantities are
-asserted too: an altitude case must hold heading and KEAS.
-
-.. code-block:: console
-
-   $ python verify_trajectory.py --truth results/f16_truth.csv --case 13.1 \
-       --reference <aetherion>/data/Atmos_13p1_SubsonicAltitudeChangeF16/Atmos_13p1_sim_02.csv \
-       --reference <aetherion>/data/Atmos_13p1_SubsonicAltitudeChangeF16/Atmos_13p1_sim_04.csv \
-       --reference <aetherion>/data/Atmos_13p1_SubsonicAltitudeChangeF16/Atmos_13p1_sim_05.csv
-
-Running and building
---------------------
-
-Two terminals, from ``build/examples-native/examples/``:
-
-.. code-block:: console
-
-   $ ./f16_trim_ecos/f16_flight_computer            # terminal 1 — the "STM32" side, reused
-   $ ./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3   # terminal 2 — the closed loop
-
-The trim example's pacing caveat applies unchanged to the polled I2C parts
-(``--rtf 1`` if their sample counts matter).
-
-Building needs the ``examples-native`` preset and an **Aetherion ≥ 0.18.0**
-install for both ``F16Plant.fmu`` and ``F16Autopilot.fmu`` (``AETHERION_ROOT``
-if not in a default location; ``--f16`` / ``--ap`` override at runtime).
-Configure reads the ports this example binds out of both archives rather
-than trusting a version string. The 0.14.1 autopilot FMU exposes **no
-parameters** — ``circlePoleSW`` is baked off, which is why NESC cases 15 and
-16 (the circumnavigations) are not rows in the ``--case`` table.
-
 Results
 -------
 
@@ -244,7 +205,7 @@ The 240 s cases take roughly half an hour each; a wall-clock cap on the flight
 computer below that truncates its sensor logs while leaving the truth log
 looking complete.
 
-.. figure:: _static/f16_autopilot_ecos/case_responses.png
+.. figure:: /_static/f16_autopilot_ecos/case_responses.png
    :width: 100%
    :alt: Four panels, one per check-case — altitude stepping to 10 113 ft, KEAS to 277 kt, heading to 60 degrees and lateral deviation to 2000 ft, each with the commanded value dashed and three participant solutions riding the trace
 
@@ -279,7 +240,7 @@ looking complete.
    in the opposite direction from the trim cases: ``sim_02`` and ``sim_04``
    stop at t = 30 s while ``sim_05`` runs to 239.9 s.
 
-.. figure:: _static/f16_autopilot_ecos/hold_quantities.png
+.. figure:: /_static/f16_autopilot_ecos/hold_quantities.png
    :width: 100%
    :alt: Four panels showing, for each case, the two or three quantities it was not commanded, plotted as departure from their trim values — all returning to within a foot, a tenth of a knot and a twentieth of a degree
 
@@ -303,7 +264,7 @@ looking complete.
    these are three different quantities held at once, and the figure is about
    whether each returned, not about comparing feet against knots.
 
-.. figure:: _static/f16_autopilot_ecos/case13p4_lateral_offset.png
+.. figure:: /_static/f16_autopilot_ecos/case13p4_lateral_offset.png
    :width: 100%
    :alt: Upper panel, lateral deviation rising to 2000 ft with the participants and a marker at t=60 s; lower panel, cmd.latOffset_ft stepping to -2000 ft and decaying to zero, with a thick grey recomputed trace exactly underneath it
 
@@ -329,7 +290,7 @@ looking complete.
    1817 ft at 239.9 s, visibly peeling away — and a run judged there would be
    judged on the formula's error rather than the aircraft's.
 
-.. figure:: _static/f16_autopilot_ecos/sensor_cadence.png
+.. figure:: /_static/f16_autopilot_ecos/sensor_cadence.png
    :width: 100%
    :alt: Four stacked panels of sample interval against time — GPS flat at 100 ms, IMU at 10 ms, and the two I2C parts scattered between 0 and about 500 ms
 

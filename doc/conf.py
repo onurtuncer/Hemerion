@@ -184,7 +184,7 @@ add_function_parentheses = True
 
 # -- Diagrams ----------------------------------------------------------------
 
-# The hand-drawn figures under api/ are mostly boxes of text, which vector
+# The hand-drawn figures under reference/api/ are mostly boxes of text, which vector
 # output keeps legible at any zoom and on a high-DPI screen. Doxygen's own
 # automatic graphs are switched off (HAVE_DOT = NO): with only four one-level
 # inheritance relationships in the tree, and base classes already named and

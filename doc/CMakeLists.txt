@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: GPL-3.0-only License-Filename: LICENSE
 # ------------------------------------------------------------------------------
 # Documentation build: Doxygen parses the module/bsp/sim headers into XML, and Sphinx renders that XML into the API
-# reference pages under api/ via Breathe, alongside the hand-written pages here.
+# reference pages under reference/api/ via Breathe, alongside the hand-written pages here.
 #
 # Enabled with -DHEMERION_BUILD_DOCS=ON. The same two steps run in .github/workflows/deploy-docs.yml, which is what
 # publishes to GitHub Pages; keep the two in step.

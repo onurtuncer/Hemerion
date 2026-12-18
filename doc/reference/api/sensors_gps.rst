@@ -36,7 +36,7 @@ none. Modelling the envelope is what makes a loss-of-fix event testable.
 
 .. seealso::
 
-   :doc:`../rocket_gps_ecos_cosim` drives this stack end to end against a
+   :doc:`/explanation/rocket_gps_ecos_cosim` drives this stack end to end against a
    rocket trajectory.
 
 Fix types
