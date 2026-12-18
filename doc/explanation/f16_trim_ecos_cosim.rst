@@ -55,6 +55,11 @@ covers what is new here:
            │                                                                                  │                         │
            └────────────── f16_trim_cosim (Ecos master, fixed-step 10 Hz) ────────────────────┴─────────────────────────┘
 
+.. seealso::
+
+   To build and run this example, see :ref:`f16_trim_ecos_howto`.
+
+
 The two check-cases
 -------------------
 
@@ -240,117 +245,6 @@ verifies exactly as case 11 does: 0.491 m constant initial offset (the same
 five-decimal rounding), 0.000 m worst altitude difference, 1.4×10⁻⁷ deg worst
 heading difference — and the NESC sanity bound passes.
 
-Building
---------
-
-Needs the ``examples-native`` preset and an **Aetherion ≥ 0.18.0** install for
-``F16Plant.fmu`` (set ``AETHERION_ROOT`` if it is not in a default location;
-``--f16`` overrides the path at runtime):
-
-.. code-block:: console
-
-   $ cmake --preset examples-native
-   $ cmake --build build/examples-native
-
-The version floor is a pair of port requirements that landed in different
-releases — 0.13.0 put geodetic position into degrees, 0.14.0 added
-``out.specificForce_{x,y,z}_m_s2`` — and configure tests for each separately,
-reading ``modelDescription.xml`` out of the located FMU rather than trusting a
-version number that ``AETHERION_ROOT`` could aim at a stale build tree. Since
-0.18.0 it also reads the version of the install that FMU came from: 0.17.4 and
-0.18.0 corrected the plant's rigid-body dynamics (the spatial inertia's
-parallel-axis term, the gravity–mass coupling, where the gravity wrench is
-summed) without changing a port, so an older plant runs and disagrees with
-every figure here. ``cmake/aetherion_plant_version.cmake`` says what it checks.
-:ref:`rocket_gps_ecos_setup` covers setting up Ecos and Aetherion on a bare
-machine.
-
-Running
--------
-
-Two terminals, both in ``build/examples-native/examples/f16_trim_ecos/``:
-
-.. code-block:: console
-
-   $ ./f16_flight_computer                    # terminal 1 — the "STM32" side
-   $ ./f16_trim_cosim                         # terminal 2 — check-case 11 (default)
-   $ ./f16_trim_cosim --case 12               #   or check-case 12
-   $ ./f16_trim_cosim --case 12 --dyn-model -1  # case 12 with the platform envelope removed
-
-The flight computer takes no case option: it decodes whatever arrives,
-unchanged between the two — which is itself the result.
-
-**Pace it if you care about the I2C parts.** The BMP390 and MMC5983MA are
-polled, and their sample rate is the flight computer's loop rate, not the ODR
-programmed into their registers. Unpaced, the co-simulation finishes far
-faster than wall clock and starves them: 200 s of flight yields about **37
-baro conversions**, while ``--rtf 1`` yields roughly 23× the rate. The GPS and
-IMU are unaffected — their data queues in a socket or a FIFO. :ref:`rocket_gps_ecos_pacing` has the full mechanics, and the note
-there about Ecos' ``tar``/``unzip`` spawning applies here too
-(``f16_trim_cosim`` runs the same preflight check).
-
-Navigation filter in the loop
------------------------------
-
-``f16_flight_computer --nav-config results/f16_truth.config`` also runs the
-flight navigation filter on the samples its drivers decode. ``f16_trim_cosim
---gnc`` instead loads ``hemerion_gnc_fmu.fmu``, which runs the same drivers and
-filter inside the Ecos master in lockstep. Either one writes
-``results/nav_estimate.csv`` for ``compare_navigation.py``.
-:ref:`gnc_navigation` describes both, with block diagrams of the measurement
-preprocessing, the rewind-and-replay handling of late fixes and the FMU's
-wiring.
-
-Verifying
----------
-
-``verify_trajectory.py`` keeps two bars apart, because they have very
-different resolution:
-
-.. code-block:: console
-
-   $ python verify_trajectory.py \
-       --truth results/f16_truth.csv \
-       --reference <aetherion>/data/Atmos_11_TrimCheckSubsonicF16/Atmos_11_sim_02.csv \
-       --reference <aetherion>/data/Atmos_11_TrimCheckSubsonicF16/Atmos_11_sim_04.csv \
-       --reference <aetherion>/data/Atmos_11_TrimCheckSubsonicF16/Atmos_11_sim_05.csv \
-       --aetherion <aetherion>/f16_s11_dt0.1.csv
-
-For a ``--case 12`` run, substitute
-``Atmos_12_TrimCheckSupersonicF16/Atmos_12_sim_0{2,4,5}.csv`` and a standalone
-``F16SupersonicTrim`` output.
-
-**Against the NESC references** — a sanity bound: the participants disagree
-with each other by design-revealing amounts (see the case sections above).
-Two traps in that data set are worth knowing:
-
-* ``sim_04`` and ``sim_05`` stop at **t = 180 s**; only ``sim_02`` reaches
-  200 s. A verifier that skips any sample time not covered by *every*
-  reference silently leaves the last 20 s unchecked and still prints OK.
-  This one compares against whatever references reach each time and prints
-  the coverage.
-* Comparing the three files' *last rows* compares t = 200 against t = 180 and
-  invents a ~2.4 km disagreement. At equal times the spread is ~181 m of
-  ground track.
-
-**Against an Aetherion standalone run** — the tight bar, with the figures and
-tolerances quoted in the case sections above. The standalone references are
-regenerated from an Aetherion build ≥ 0.14.1 (it must include
-``TrimWeight.h``), from the Aetherion root:
-
-.. code-block:: console
-
-   $ <build>/src/Examples/F16SteadyFlight/F16SteadyFlight --timeStep 0.1 --endTime 200 \
-         --writeInterval 1 --inputFileName unused --outputFileName f16_s11_dt0.1.csv
-
-(``F16SupersonicTrim`` for case 12; ``--inputFileName`` is required by the CLI
-but ignored.)
-
-Neither check looks only at altitude. On straight-and-level flight altitude
-is nearly constant, so an altitude-only comparison passes for a vehicle that
-flew a circle at the right height. Ground track and heading carry the
-information.
-
 Results
 -------
 
@@ -391,7 +285,7 @@ table above is measured on the same paced run as the case-12 figures.
 Check-case 11: the cross-sensor reference
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. figure:: _static/f16_trim_ecos/case11_ground_track.png
+.. figure:: /_static/f16_trim_ecos/case11_ground_track.png
    :width: 100%
    :alt: Two panels — a straight 34.5 km ground track at true aspect ratio, and cross-track departure growing to -369 m over the same distance with the GPS fixes scattered about it
 
@@ -408,7 +302,7 @@ Check-case 11: the cross-sensor reference
    is also the scale at which the receiver's error is finally visible as what
    it is: a metre-scale scatter about a track that departs by hundreds.
 
-.. figure:: _static/f16_trim_ecos/case11_altitude_consistency.png
+.. figure:: /_static/f16_trim_ecos/case11_altitude_consistency.png
    :width: 100%
    :alt: Upper panel, plant truth flat at 3052 m with GPS altitudes scattered about it and pressure altitude a band about 5 m above; lower panel, their residuals against truth — GPS scattered over ±10 m, barometer a tight band near +5 m
 
@@ -442,7 +336,7 @@ Check-case 11: the cross-sensor reference
    595 s of wall clock — and the polled barometer delivered 628 conversions;
    the gaps in its band are that, not the part. The GPS fixes are unaffected.
 
-.. figure:: _static/f16_trim_ecos/case11_heading_consistency.png
+.. figure:: /_static/f16_trim_ecos/case11_heading_consistency.png
    :width: 100%
    :alt: Upper panel, three heading traces — truth yaw near 45 degrees with GPS course scattered about it and magnetic heading sitting just below both; lower panel, the residuals, with the magnetometer's a tight band a fifth of a degree below zero
 
@@ -488,7 +382,7 @@ Check-case 11: the cross-sensor reference
    at all (it is where the velocity vector points, not the nose), and its
    residual is the noise plus the sideslip, not an error.
 
-.. figure:: _static/f16_trim_ecos/case11_gps_error.png
+.. figure:: /_static/f16_trim_ecos/case11_gps_error.png
    :width: 100%
    :alt: Three panels — north/east and vertical position error wandering slowly over 3500 s with the receiver's narrower claimed-accuracy band shaded, and the sample autocorrelation of the north error decaying along the predicted 0.96·exp(−lag/100 s) curve
 
@@ -521,7 +415,7 @@ Check-case 11: the cross-sensor reference
    from zero. That is the point: this error is not white, and a filter tuned
    as though it were would be confidently wrong by the correlated share.
 
-.. figure:: _static/f16_trim_ecos/case11_imu_specific_force.png
+.. figure:: /_static/f16_trim_ecos/case11_imu_specific_force.png
    :width: 100%
    :alt: Upper panel, body X and Y specific force with the decoded samples in a band around flat truth lines; lower panel, body Z showing a clear phugoid sine riding through discrete quantisation levels
 
@@ -540,7 +434,7 @@ Check-case 11: the cross-sensor reference
 
 .. _f16_trim_body_rates:
 
-.. figure:: _static/f16_trim_ecos/case11_imu_body_rates.png
+.. figure:: /_static/f16_trim_ecos/case11_imu_body_rates.png
    :width: 100%
    :alt: Decoded gyro samples lying on discrete horizontal bands roughly 0.001 rad/s apart, with the three truth rate traces running flat through the middle band
 
@@ -559,7 +453,7 @@ Check-case 11: the cross-sensor reference
    the argument for the two consistency figures above, made by the sensor that
    fails to make it.
 
-.. figure:: _static/f16_trim_ecos/case11_nesc_envelope.png
+.. figure:: /_static/f16_trim_ecos/case11_nesc_envelope.png
    :width: 100%
    :alt: Altitude and yaw against time with the published participants drawn as three dashed lines and the spread between them shaded, this run's trace outside the band on both panels, and a marker at t=180 s past which only one reference continues
 
@@ -608,7 +502,7 @@ between their figures is the air, not the draw. Before the sensor FMUs took a
 seed, two runs of the same scenario differed by metres of indicated altitude
 for no reason at all.
 
-.. figure:: _static/f16_trim_ecos/case11_turbulent_body_rates.png
+.. figure:: /_static/f16_trim_ecos/case11_turbulent_body_rates.png
    :width: 100%
    :alt: Decoded gyro samples tracking a dense, spiky roll-rate trace peaking near 0.05 rad/s, with truth traces running through them rather than through a single quantisation band
 
@@ -629,7 +523,7 @@ for no reason at all.
    The remaining lever is the range the part is programmed to, which is the
    next section.
 
-.. figure:: _static/f16_trim_ecos/case11_hotday_altitude.png
+.. figure:: /_static/f16_trim_ecos/case11_hotday_altitude.png
    :width: 100%
    :alt: Altitude traces where the barometer sits about 195 m below truth while GPS stays on it, and a residual panel showing a flat -195 m offset
 
@@ -651,7 +545,7 @@ for no reason at all.
    standard day's pressure while the aircraft flew through a warmer one,
    and this figure would show nothing at all.
 
-.. figure:: _static/f16_trim_ecos/case11_crosswind_heading.png
+.. figure:: /_static/f16_trim_ecos/case11_crosswind_heading.png
    :width: 100%
    :alt: GPS course sitting about two degrees above truth yaw across the whole flight, with magnetic heading tracking yaw closely
 
@@ -674,7 +568,7 @@ for no reason at all.
    magnitude, which is what makes it land on −0.21° here and on 5.2° for the
    larger, cross-field draw this page shipped earlier.
 
-.. figure:: _static/f16_trim_ecos/case11_clock_divergence.png
+.. figure:: /_static/f16_trim_ecos/case11_clock_divergence.png
    :width: 100%
    :alt: Fitted lines of different slopes showing each part's clock drifting against the flight computer's, above a Gaussian histogram of IMU sample intervals
 
@@ -716,7 +610,7 @@ for no reason at all.
 Check-case 12: stacks outside their envelopes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. figure:: _static/f16_trim_ecos/case12_sensor_envelopes.png
+.. figure:: /_static/f16_trim_ecos/case12_sensor_envelopes.png
    :width: 100%
    :alt: Stacked panels — ground speed above both GPS limits with the whole flight shaded as no-fix, barometer pressure just above the 300 hPa rated floor, and die temperature near -44 C, below the -40 C floor
 
@@ -755,7 +649,7 @@ Check-case 12: stacks outside their envelopes
      part cannot: ``conversions_out_of_rating`` counts the violation on an FMI
      output.
 
-.. figure:: _static/f16_trim_ecos/case12_altitude_consistency.png
+.. figure:: /_static/f16_trim_ecos/case12_altitude_consistency.png
    :width: 100%
    :alt: The same altitude figure as case 11 but with only one trace — the barometer — over a full-width no-fix wash, and a residual panel showing a +10.0 m bias
 

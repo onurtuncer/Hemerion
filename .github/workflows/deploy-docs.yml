@@ -91,7 +91,7 @@ jobs:
 
       - name: Check API reference covers every public header
         # Cheap, and it fails for the reason a reader would care about: a header
-        # was added or renamed and no api/ page names it any more. Run before
+        # was added or renamed and no reference/api/ page names it any more. Run before
         # the build so that failure is not buried under Sphinx output.
         run: python doc/check_api_coverage.py
 
@@ -216,8 +216,8 @@ jobs:
           # A doxygenfile directive that resolves to nothing renders as a
           # heading with no content, and Sphinx exits 0. Count the rendered C++
           # declarations instead: each one is a `sig-object cpp` block.
-          SIGS=$(grep -ro 'sig-object cpp' build/sphinx/api/ | wc -l)
-          PAGES=$(find build/sphinx/api -name '*.html' | wc -l)
+          SIGS=$(grep -ro 'sig-object cpp' build/sphinx/reference/api/ | wc -l)
+          PAGES=$(find build/sphinx/reference/api -name '*.html' | wc -l)
           echo "API reference: ${PAGES} pages, ${SIGS} rendered C++ declarations"
           if [ "${PAGES}" -lt 12 ]; then
             echo "::error::Expected at least 12 API pages, found ${PAGES}"

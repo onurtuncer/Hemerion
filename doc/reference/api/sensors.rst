@@ -176,5 +176,5 @@ Sensor families
 
 .. seealso::
 
-   :doc:`../sensor_models` covers the physics and error models behind these
+   :doc:`/explanation/sensor_models` covers the physics and error models behind these
    types in narrative form; this reference covers their interfaces.

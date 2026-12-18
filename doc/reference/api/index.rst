@@ -50,7 +50,7 @@ Four trees contribute:
    * - ``apps/``
      - *(none)*
      - Application entry points. Not part of the API surface, so they are
-       described in :doc:`../led_blink_tutorial` rather than here.
+       described in :doc:`/tutorials/led_blink` rather than here.
 
 Modules listed as **empty** in ``modules/README.md`` (``actuators/``,
 ``datalogger/``) have no headers yet and therefore no page here.

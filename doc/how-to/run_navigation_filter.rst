@@ -1,0 +1,43 @@
+.. ------------------------------------------------------------------------------
+.. Project: Hemerion Copyright (c) 2026, Onur Tuncer, PhD, Istanbul Technical University
+..
+.. SPDX-License-Identifier: GPL-3.0-only
+.. License-Filename: LICENSE
+.. ------------------------------------------------------------------------------
+
+.. _gnc_navigation_howto:
+
+How to run the navigation filter in the loop
+============================================
+
+Run the navigation filter in the co-simulation and compare its estimate with
+the plant truth, singly or as a seeded Monte Carlo batch. For how the filter is
+built, what it consumes and what the results mean, read :ref:`gnc_navigation`.
+
+Run one flight
+--------------
+
+.. code-block:: bash
+
+   ./f16_trim_cosim --gnc --seed 11 --stop 20 --step 0.01 --gps-period 0.1 \
+       --imu-rate 100 --rtf 0
+   python compare_navigation.py --truth results/f16_truth.csv \
+       --estimate results/nav_estimate.csv
+
+Do not start ``f16_flight_computer`` as well: both would master the same buses.
+``--gnc-fmu`` points at another build of the FMU, and ``--nav-csv`` moves the
+log.
+
+Run a Monte Carlo batch
+-----------------------
+
+Fly one case over many seeds and judge the ensemble. The seed convention and
+the ANEES and NIS statistics are explained in :ref:`gnc_navigation`.
+
+.. code-block:: bash
+
+   python scripts/run_navigation_batch.py --bin build/examples-native/examples/f16_trim_ecos \
+       --case 11 --seeds 1-20 --stop 200 --turbulence 8 --out results/mc-case11
+
+On Linux, ``.github/workflows/step10-monte-carlo.yml`` (manual dispatch) splits
+the seeds over jobs and writes the tables to the job summary.

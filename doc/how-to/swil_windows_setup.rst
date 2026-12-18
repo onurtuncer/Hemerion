@@ -198,44 +198,8 @@ The harness finds them by globbing ``build/*/sim/i2c_shm/tools/``, or you can
 point ``HEMERION_SWIL_TOOLS_DIR`` at them. See ``tests/README.md`` for the rest
 of the chain and ``sim/renode/i2c_bridge/DESIGN.md`` for the wire protocol.
 
----
-
-Why not ``ctest --preset test-swil``?
---------------------------------------
-
-The ``test-swil`` CMake preset is designed for a single Linux environment
-that has both the ARM GNU Toolchain and a CoreCLR Renode build — matching
-the CI pipeline (Ubuntu 24.04 + Renode container). It configures,
-cross-compiles, and runs tests in one step:
-
-.. code-block:: bash
-
-    # This is the CI flow (Linux only):
-    cmake --preset test-swil
-    cmake --build --preset test-swil
-    ctest --preset test-swil -L swil
-
-Note that even on Linux this is now two builds, not one: the cross ``test-swil``
-build for the firmware, plus a native ``test-native`` build for
-``test_baro_logger.py``'s host tools. The CI job runs both.
-
-On a Windows dev machine the pipeline is intentionally split:
-``cmake --preset renode-h743`` on Windows for the cross-compile (ARM toolchain
-there), pytest on WSL for the Renode test harness (CoreCLR Renode there). The
-``find_package(Renode)`` / ``find_package(Pyrenode3)`` gate in
-``tests/swil/CMakeLists.txt`` detects this automatically — when configured on
-Windows it silently skips the ``swil.led_blink`` and ``swil.baro_logger`` CTest
-entries rather than failing, since Windows Renode can't serve pyrenode3.
-
-.. warning::
-
-   A skipped pytest is a **passed** ctest. Both SWIL tests once skipped
-   silently in CI — ``conftest.firmware_elf()`` looked under
-   ``build/renode-h743/`` while the job builds ``test-swil`` into
-   ``build/test-swil/`` — so the suite reported success having run nothing.
-   CI now sets ``HEMERION_SWIL_STRICT=1``, which turns every "not built" skip
-   into a failure naming the missing build step. Set it locally too whenever
-   you mean "these tests must actually run".
+Why the Windows flow is split in two, and why a skipped test counts as a pass, is
+explained in :ref:`swil_windows_vs_linux`.
 
 ---
 

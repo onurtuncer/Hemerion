@@ -95,8 +95,8 @@ Bump it whenever a field's order, type or size changes.
 
 .. seealso::
 
-   :doc:`../rocket_gps_ecos_cosim` walks an end-to-end co-simulation built on
-   these transports, and :doc:`../sensor_models` covers the sensor models that
+   :doc:`/explanation/rocket_gps_ecos_cosim` walks an end-to-end co-simulation built on
+   these transports, and :doc:`/explanation/sensor_models` covers the sensor models that
    sit on top of them.
 
 Shared-memory step bridge

@@ -10,7 +10,7 @@
 > the co-simulation loop, and `hemerion_gnc_fmu.fmu` (`fmu/`) runs the same drivers and filter inside the Ecos master
 > (`f16_trim_cosim --gnc`). Not done: the target build (arm-none-eabi, Renode), alignment (the initial state is handed
 > over by the host), fault logic, `apps/gnc_flight`; see [`TODO-sensor-fusion.md`](../../TODO-sensor-fusion.md) steps 9
-> to 11. Block diagrams: `doc/gnc_navigation.rst`.
+> to 11. Block diagrams: `doc/explanation/gnc_navigation.rst`.
 
 ## Planned scope
 
@@ -135,7 +135,7 @@ Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitu
 
 Over seeds: `scripts/run_navigation_batch.py` (one run per seed) and `scripts/aggregate_navigation_batch.py` (Monte
 Carlo ANEES and pooled NIS), on Linux through `.github/workflows/step10-monte-carlo.yml`. The first 50-seed batch and
-what it says about yaw and case 12: `doc/gnc_navigation.rst`, "Monte Carlo batch".
+what it says about yaw and case 12: `doc/explanation/gnc_navigation.rst`, "Monte Carlo batch".
 
 ## Dependencies once implemented
 

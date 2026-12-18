@@ -26,7 +26,7 @@ rate as an argument rather than reading ``configTICK_RATE_HZ``.
 
 .. seealso::
 
-   :doc:`../bsp_freertos_wiring` describes how a populated registry becomes
+   :doc:`/explanation/bsp_freertos_wiring` describes how a populated registry becomes
    running FreeRTOS tasks on the NUCLEO-H743ZI2.
 
 Task registry

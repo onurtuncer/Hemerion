@@ -31,7 +31,7 @@ documentation workflow.
 Where the pieces come from
 --------------------------
 
-.. figure:: _static/gnc_closed_loop.png
+.. figure:: /_static/gnc_closed_loop.png
    :width: 100%
    :alt: Aetherion's generator feeds hemerion_ekf.c, wrapped by SquareRootFilter and NavigationFilter; the drivers feed
          the preprocessing; the filter runs in f16_flight_computer or in hemerion_gnc_fmu.fmu; both write
@@ -67,7 +67,7 @@ There are two hosts, and both run the same driver and filter code:
 Measurement preprocessing
 -------------------------
 
-.. figure:: _static/gnc_measurement_pipeline.png
+.. figure:: /_static/gnc_measurement_pipeline.png
    :width: 100%
    :alt: A UBX-NAV-PVT fix becomes an LCI position and inertial velocity with covariances rotated from NED; a BMP390
          conversion becomes a pressure altitude at its unwrapped SENSORTIME; both go to NavigationFilter.
@@ -129,7 +129,7 @@ Arrival stamps time nothing; they only measure how late each update was.
 Delayed measurements: rewind and replay
 ---------------------------------------
 
-.. figure:: _static/gnc_rewind_replay.png
+.. figure:: /_static/gnc_rewind_replay.png
    :width: 100%
    :alt: Timeline of snapshots per IMU sample; a late GNSS fix restores the snapshot before its validity time, is
          applied after a split prediction, and the later intervals are replayed.
@@ -156,7 +156,7 @@ order.
 The flight computer as an FMU
 -----------------------------
 
-.. figure:: _static/gnc_fmu_cosim.png
+.. figure:: /_static/gnc_fmu_cosim.png
    :width: 100%
    :alt: F16Plant drives the GPS, IMU and BMP390 FMUs; hemerion_gnc_fmu.fmu masters their UDP, SPI and I2C buses,
          runs NavigationFilter and publishes FMI outputs the host logs to nav_estimate.csv; the initial state comes
@@ -240,19 +240,7 @@ Interface
        ``nis_mean_*``, ``gnss_delay_max_s``
      - Counters and running means, printed by the host at the end of a run
 
-Running it
-~~~~~~~~~~
-
-.. code-block:: bash
-
-   ./f16_trim_cosim --gnc --seed 11 --stop 20 --step 0.01 --gps-period 0.1 \
-       --imu-rate 100 --rtf 0
-   python compare_navigation.py --truth results/f16_truth.csv \
-       --estimate results/nav_estimate.csv
-
-Do not start ``f16_flight_computer`` as well: both would master the same buses.
-``--gnc-fmu`` points at another build of the FMU, and ``--nav-csv`` moves the
-log.
+The commands that run the filter in the loop are in :ref:`gnc_navigation_howto`.
 
 Results
 ~~~~~~~
@@ -301,7 +289,7 @@ Monte Carlo batch
 One run says little about whether the filter's covariance is honest. The batch
 flies the same case over many seeds and judges the ensemble.
 
-.. figure:: _static/gnc_monte_carlo.png
+.. figure:: /_static/gnc_monte_carlo.png
    :alt: Seeded Monte Carlo batch: one co-simulation per seed, compared with
          its truth, then read together into ANEES and pooled NIS
    :width: 100%
@@ -330,13 +318,7 @@ because the FMU publishes sigmas, not the full covariance. The NIS comes from
 the FMU's own means (``nav_summary.txt``), pooled over the runs with each run
 weighted by its number of updates.
 
-.. code-block:: bash
-
-   python scripts/run_navigation_batch.py --bin build/examples-native/examples/f16_trim_ecos \
-       --case 11 --seeds 1-20 --stop 200 --turbulence 8 --out results/mc-case11
-
-On Linux, ``.github/workflows/step10-monte-carlo.yml`` (manual dispatch) splits
-the seeds over jobs and writes the tables to the job summary.
+The command that flies a batch is in :ref:`gnc_navigation_howto`.
 
 First batch
 ~~~~~~~~~~~
