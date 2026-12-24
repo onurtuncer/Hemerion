@@ -8,11 +8,12 @@
 
 .. _adr_0001:
 
-ADR-0001: Decoded sensor outputs for the PX4 bridge
-===================================================
+ADR-0001: Decoded sensor outputs for the PX4 bridge, at a single 250 Hz rate
+============================================================================
 
 :Status: Proposed
 :Date: 2026-12-24
+:Supersedes: The 100 Hz IMU rate decided on 2026-10-19 (``TODO-sensor-fusion.md``, step 4)
 :Companion: Aetherion ADR-0008, "PX4 SITL bridge with Hemerion sensors"
 
 Context
@@ -36,11 +37,15 @@ publishes the estimate, but not the samples it decoded.
 Forces:
 
 * Reading the IMU FIFO removes the samples, so a bus can have one reader only.
-* The bridge steps at 4 ms and needs exactly one IMU sample per step, that is
-  250 Hz. The rate decided for the flight filter is 100 Hz (2026-10-19), and
-  250 Hz is not a multiple of it.
-* The filter keeps 256 IMU snapshots for late fixes: 2.55 s at 100 Hz, but
-  only 1.02 s at 250 Hz.
+* PX4's simulator route expects IMU data at 250 Hz, so the bridge steps at
+  4 ms with one IMU sample per step. The rate decided here on 2026-10-19 is
+  100 Hz. Its reason was that the co-simulation can verify only one sample
+  per step, and the step was 0.01 s. The same reason supports 250 Hz once the
+  step is 4 ms.
+* The maintainer does not want one rate for PX4 and another for flight.
+* The filter keeps one snapshot of about 1.3 KB per IMU sample for late
+  fixes. The host's 256 snapshots cover 2.55 s at 100 Hz, but only 1.02 s at
+  250 Hz.
 * The magnetometer is not decoded by the GNC FMU. Its driver's blocking calls
   trigger a measurement and poll for it, but the part advances only when the
   master steps it, so those calls cannot complete inside one step.
@@ -95,17 +100,35 @@ Outputs
   references do not change. Hosts that ignore them see no difference.
 * The filter estimate is never sent to PX4. It is logged for comparison.
 
-Rates
-~~~~~
+One rate: 250 Hz
+~~~~~~~~~~~~~~~~
 
-* In the PX4 configuration the IMU part runs at 250 Hz and the filter
-  propagates at that rate. The flight rate stays 100 Hz, and so do the
-  baseline and the integration gate.
-* The snapshot history becomes large enough for 2.55 s at 250 Hz, which is
-  640 snapshots, in the host FMU only. The target's memory budget is not
-  affected.
-* IMU noise is set through the noise-density parameters, which are defined
-  independently of the sample rate. The per-sample parameters are not used.
+The IMU and the filter's propagation run at 250 Hz everywhere: the
+target firmware, the GNC FMU, the example hosts, the baseline, the
+integration gate and the PX4 configuration. This replaces the 100 Hz
+decision. GNSS stays at 10 Hz, which is one fix every 25 steps, and the
+barometer stays at its programmed rate.
+
+* **Co-simulation step.** It becomes 4 ms wherever the filter runs, so there
+  is still exactly one IMU sample per step from that step's plant state.
+* **Noise.** The IMU's per-sample noise parameters are replaced by the
+  noise densities already agreed: 5e-3 m/s²/√Hz and 2e-4 rad/s/√Hz. Keeping
+  the per-sample defaults would lower the noise density by 37 % at 250 Hz.
+* **History on the host.** 640 snapshots, which keeps the 2.55 s window.
+* **History on the target.** The same window would need about 830 KB, too
+  much for the STM32H743. The target build chooses a shorter history that
+  covers its worst GNSS latency with margin; 128 snapshots give 0.5 s in
+  about 170 KB.
+* **Firmware.** ``ImuDrvTask`` and ``EkfTask`` move from 10 ms to 4 ms, a
+  whole number of 1 ms ticks. Covariance prediction may still run less often
+  than propagation if the timing budget needs it.
+* **Aetherion.** The filter mathematics is tuned in continuous time and does
+  not change. Replay baselines and golden vectors are recorded again at
+  250 Hz and delivered with their provenance.
+
+The change is made in one switch per repository, not gradually, so results
+at the two rates are never mixed. Logs and figures recorded at 100 Hz keep
+their label as history and are not compared with new ones.
 
 Magnetometer
 ~~~~~~~~~~~~
@@ -152,6 +175,10 @@ would also give two values for one measurement.
 *Decode the buses in the bridge.* Would move GPL driver code into an MIT
 repository, or duplicate it. Rejected.
 
+*100 Hz for flight and 250 Hz for PX4.* No baseline would have to be
+recorded again, but results from PX4 runs would not describe the filter that
+flies. Rejected by the maintainer.
+
 *Keep 100 Hz and repeat samples to PX4.* PX4 would integrate a staircase and
 may flag repeated values as stale. Rejected.
 
@@ -162,9 +189,13 @@ Consequences:
 * Easier: one sample stream feeds two independent estimators; driver faults
   become visible in closed loop; the decoded stream can be logged and
   checked directly.
-* Harder: the GNC FMU carries an interface owned by another repository, and
-  there is a second IMU rate to test. A contract change needs a pull request
-  in both repositories.
+* Easier: one rate means that the baseline, the PX4 comparison and the
+  firmware all describe the same filter.
+* Harder: the GNC FMU carries an interface owned by another repository. A
+  contract change needs a pull request in both repositories.
+* Harder: every baseline is recorded again. Runs have 2.5 times as many
+  steps, so Monte Carlo campaigns take longer. The filter's CPU load on the
+  target rises by up to the same factor and has not been measured.
 * The filter still starts from the true initial state, so a comparison with
   PX4 says nothing about alignment.
 * The open consistency defect in case 11 (position and yaw) is not addressed
@@ -173,8 +204,9 @@ Consequences:
 Implementation sequence
 -----------------------
 
-1. IMU, barometer and GNSS outputs, once the contract is merged in Aetherion.
-2. 250 Hz configuration and the longer snapshot history.
+1. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
+   and integration gate, with Aetherion's golden vectors.
+2. IMU, barometer and GNSS outputs, once the contract is merged in Aetherion.
 3. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008.
 4. Non-blocking magnetometer bring-up and channel.
@@ -190,8 +222,15 @@ Acceptance and enforcement
 * Over 200 s at a 4 ms step the IMU count rises by exactly one per step and
   no GNSS epoch or barometer conversion is lost.
 * The Allan deviation of the published IMU stream matches the configured
-  noise density and bias walk at both 100 Hz and 250 Hz.
-* Existing seeded runs give a bit-identical estimate with the new outputs
+  noise density and bias walk.
+* After the switch, no build, script or document sets another IMU or
+  propagation rate, except records marked as history.
+* The seeded case 11 campaign is repeated at 250 Hz. NEES and NIS are
+  reported beside the 100 Hz results, and any difference is explained before
+  the new baseline is accepted.
+* On the target, one propagation and one update fit in the 4 ms period with
+  recorded margin. If they do not, this ADR is revisited.
+* At the same rate, seeded runs give a bit-identical estimate with the new outputs
   present, and existing value references are unchanged. A test pins both.
 * The model description passes the contract check of the Aetherion version
   pinned here.
