@@ -132,6 +132,8 @@ bool factorPsd(const double* Ain, std::size_t m, double* F)
 }
 
 /// In-place Householder triangularisation of the rows x n matrix A (row-major, double): upper n x n triangle R.
+/// Rows with a zero in the pivot column are left out of its reflection: their terms are exact zeros, so the result is
+/// the same to the last bit. In the time update that is about half of the rows, because the bias blocks do not couple.
 void householderQr(double* A, std::size_t rows)
 {
   for (std::size_t k = 0; k < n; ++k)
@@ -143,22 +145,29 @@ void householderQr(double* A, std::size_t rows)
       continue;
     const double alpha = A[k * n + k] > 0.0 ? -std::sqrt(norm2) : std::sqrt(norm2);
     etl::array<double, 2 * n> v{};
+    etl::array<std::size_t, 2 * n> row{};
+    std::size_t m = 0;
     for (std::size_t i = k; i < rows; ++i)
-      v[i] = A[i * n + k];
-    v[k] -= alpha;
+    {
+      const double a = i == k ? A[i * n + k] - alpha : A[i * n + k];
+      if (a == 0.0)
+        continue;
+      v[m] = a;
+      row[m++] = i * n;
+    }
     double vnorm2 = 0.0;
-    for (std::size_t i = k; i < rows; ++i)
+    for (std::size_t i = 0; i < m; ++i)
       vnorm2 += v[i] * v[i];
     if (!(vnorm2 > 0.0))
       continue;
     for (std::size_t j = k; j < n; ++j)
     {
       double dot = 0.0;
-      for (std::size_t i = k; i < rows; ++i)
-        dot += v[i] * A[i * n + j];
+      for (std::size_t i = 0; i < m; ++i)
+        dot += v[i] * A[row[i] + j];
       const double scale = 2.0 * dot / vnorm2;
-      for (std::size_t i = k; i < rows; ++i)
-        A[i * n + j] -= scale * v[i];
+      for (std::size_t i = 0; i < m; ++i)
+        A[row[i] + j] -= scale * v[i];
     }
   }
 }
@@ -227,16 +236,19 @@ bool SquareRootFilter::predict(const float* gyro, const float* accel, float dt)
 
   // Pre-array [Phi S, Lq]^T, 2n x n, then QR: S+ = R^T.
   etl::array<double, 2 * n * n> A{};
-  for (std::size_t c = 0; c < n; ++c)
+  for (std::size_t r = 0; r < n; ++r)
   {
-    for (std::size_t r = 0; r < n; ++r)
+    // The bias rows of Phi are those of the identity, and its navigation rows are half zeros: skip them.
+    for (std::size_t k = 0; k < n; ++k)
     {
-      double s = 0.0;
-      for (std::size_t k = 0; k < n; ++k)
-        s += tr[HEMERION_EKF_TRANSITION_OUT_PHI + r * n + k] * S_[k * n + c];
-      A[c * n + r] = s;                    // (Phi S)^T(c, r)
-      A[(n + c) * n + r] = Lq[r * n + c];  // Lq^T(c, r)
+      const double phi = tr[HEMERION_EKF_TRANSITION_OUT_PHI + r * n + k];
+      if (phi == 0.0)
+        continue;
+      for (std::size_t c = 0; c < n; ++c)
+        A[c * n + r] += phi * S_[k * n + c];  // (Phi S)^T(c, r)
     }
+    for (std::size_t c = 0; c < n; ++c)
+      A[(n + c) * n + r] = Lq[r * n + c];  // Lq^T(c, r)
   }
   householderQr(A.data(), 2 * n);
   for (std::size_t i = 0; i < n; ++i)

@@ -12,7 +12,7 @@ How to fly the F-16 with PX4 on Hemerion's sensors
 
 ``examples/f16_px4/f16_px4.py`` flies Aetherion's F-16 with unmodified PX4
 SITL. PX4 and Hemerion's ``NavigationFilter`` get the same decoded IMU,
-barometer and GNSS samples, and the run ends with the errors of both filters
+barometer, GNSS and magnetometer samples, and the run ends with the errors of both filters
 against the plant's truth.
 
 Prepare

@@ -112,7 +112,7 @@ settle them and do not settle them yourself:
 - changes to what a paper documents, or re-running a paper's results;
 - pin moves, version bumps, tags and releases;
 - merging to `main`, pushing, opening or merging pull requests;
-- a second vehicle configuration, the magnetometer, or anything the plan lists as deferred;
+- a second vehicle configuration, or anything the plan lists as deferred;
 - any change of scope to the plan itself.
 
 Work that needs none of these proceeds without waiting.

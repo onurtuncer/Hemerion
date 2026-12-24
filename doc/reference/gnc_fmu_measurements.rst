@@ -34,7 +34,13 @@ copies. This page describes what Hemerion puts in them.
      - ``GpsDriver`` (UBX-NAV-PVT)
      - One count per epoch, with or without a fix. ``gnss_t_s`` is the start
        time plus (epoch − 1) × ``fix_period_s``.
-   * - Magnetometer, airspeed
+   * - Magnetometer
+     - ``Mmc5983maDriver``
+     - One count per reading, 50 per second as programmed. The part has no clock:
+       ``mag_t_s`` is the end of the step the reading was taken in, less
+       ``mag_latency_s``. The bridge offset is removed, hard and soft iron are
+       not. With ``use_magnetometer`` = 0, the default, the count stays 0.
+   * - Airspeed
      - –
      - Absent.
 
@@ -65,6 +71,8 @@ Resolution with every error term at zero:
      - 5.3e-4 rad/s (half of 1/16.4 °/s)
    * - Pressure, temperature
      - within 0.1 Pa, 0.01 °C
+   * - Magnetic field
+     - within 0.02 µT
    * - Latitude, longitude
      - 1e-7°
    * - Height, velocity

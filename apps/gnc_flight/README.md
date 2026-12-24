@@ -33,7 +33,7 @@ the estimate"). `GncControlTask` runs once per estimate, right after `EkfTask`.
 | Task | Priority | Period/trigger | Stack |
 |---|---|---|---|
 | `ImuDrvTask` | 7 | 4 ms (250 Hz, data-ready ISR-fed) | 1024 w |
-| `EkfTask` | 7 | 250 Hz, one propagation per IMU sample, and up to 4 replayed (`setReplayBudget(4)`) | 7168 w (the filter uses 21 KB, see `apps/gnc_timing`) |
+| `EkfTask` | 7 | 250 Hz, one propagation per IMU sample, and up to 4 replayed (`setReplayBudget(4)`) | 9216 w (the filter uses 29 KB, see `apps/gnc_timing`) |
 | `GncControlTask` | 6 | 250 Hz, after each estimate | 2048 w |
 | `PwmOutputTask` | 6 | 400 Hz | 512 w |
 | `GpsDrvTask` | 5 | 10 Hz (UART idle-line) | 1024 w |

@@ -1,6 +1,6 @@
 # F-16 with PX4 on Hemerion's sensors
 
-`f16_px4.py` flies Aetherion's F-16 with unmodified PX4 SITL on the IMU, barometer and GNSS samples that Hemerion's
+`f16_px4.py` flies Aetherion's F-16 with unmodified PX4 SITL on the IMU, barometer, GNSS and magnetometer samples that Hemerion's
 drivers decode, and compares PX4's EKF2 and Hemerion's `NavigationFilter` with the truth.
 
 | File | Purpose |
