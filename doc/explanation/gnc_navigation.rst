@@ -138,8 +138,8 @@ Delayed measurements: rewind and replay
    has passed its validity time.
 
 The filter keeps one snapshot per IMU sample, ``kHistory`` in all. Each snapshot
-is a whole ``SquareRootFilter`` of about 1.3 KB; the hosts keep 256, which is
-2.55 s at 100 Hz. When a measurement arrives late, the filter:
+is a whole ``SquareRootFilter`` of about 1.3 KB; the hosts keep 640, which is
+2.55 s at 250 Hz. When a measurement arrives late, the filter:
 
 #. restores the snapshot taken at the IMU sample before the measurement's
    validity time;
@@ -245,7 +245,8 @@ The commands that run the filter in the loop are in :ref:`gnc_navigation_howto`.
 Results
 ~~~~~~~
 
-Case 11, seed 11, 20 s, unpaced, on Windows:
+Case 11, seed 11, 20 s, unpaced, on Windows, at the 100 Hz IMU rate used until
+2026-12-24. The same case at 250 Hz is under :ref:`gnc_rate_250`.
 
 .. list-table::
    :header-rows: 1
@@ -387,6 +388,84 @@ What the first batch shows:
 Judging these, and tuning against them (Aetherion's step 7), is the next item
 of step 10.
 
+.. _gnc_rate_250:
+
+250 Hz and float32
+~~~~~~~~~~~~~~~~~~
+
+The IMU rate rose from 100 Hz to 250 Hz on 2026-12-24 (:ref:`adr_0001`). Case
+11 was flown at both rates: seeds 1 to 20, 200 s, W20 8 m/s, Aetherion 0.21.0,
+Linux. Statistics are over 100 s to 200 s, and the 95 % band is 2.02 to 4.17:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 27 27
+
+   * - Quantity
+     - 100 Hz
+     - 250 Hz
+   * - ANEES position (expected 3)
+     - 14.6
+     - 413
+   * - ANEES velocity (expected 3)
+     - 3.07
+     - 3.74
+   * - ANEES attitude (expected 3)
+     - 12.9
+     - 156
+   * - Position error rms, mean over seeds
+     - 0.40 m
+     - 1.91 m
+   * - Yaw error rms, mean over seeds
+     - 2.5°
+     - 5.1°
+
+The filter is worse at the higher rate because of rounding.
+``SquareRootFilter`` stores its state and its covariance factor in float32. The
+same seeds, 1 to 6, with those stored and computed in double (band
+1.37 to 5.26 for three axes, 0.20 to 2.41 for yaw):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 18 18 18 18
+
+   * - ANEES
+     - 100 Hz, float32
+     - 250 Hz, float32
+     - 250 Hz, state in double
+     - 250 Hz, state and factor in double
+   * - Position (3)
+     - 11.8
+     - 259
+     - 2.60
+     - 2.88
+   * - Velocity (3)
+     - 2.89
+     - 4.06
+     - 2.89
+     - 2.74
+   * - Attitude (3)
+     - 4.59
+     - 301
+     - 16.8
+     - 1.61
+   * - Yaw (1)
+     - 1.93
+     - 292
+     - 13.6
+     - 0.48
+
+* **State.** The position grows to about 35 km in the launch-centred frame,
+  where neighbouring float32 values are 3.9 mm apart. At nearly constant
+  velocity each step rounds in nearly the same way, so the error adds up as a
+  drift. More steps per second make it larger.
+* **Covariance factor.** Its rounding makes the yaw sigma shrink without
+  information. That is the overconfident yaw of the first batch.
+
+So the overconfidence of the first batch is, on this evidence, a precision
+defect and not a modelling one. The batch was not flown again at 100 Hz in
+double. How to store the state and the factor on the target is open.
+
 .. _gnc_px4_comparison:
 
 The same samples in PX4
@@ -445,6 +524,9 @@ This does not rank the filters:
 * PX4 runs on default tuning. Its across-track error is a nearly constant
   offset of 1.0 m to 1.1 m in all three seeds. The cause is not known.
 * Three seeds of nearly straight flight say nothing about manoeuvres.
+* A seed does not repeat a PX4 run exactly, because PX4 arms at a slightly
+  different time. A second run of seed 1 gave a largest altitude deviation of
+  27.1 m instead of 24.3 m, and a PX4 yaw error of 0.21° instead of 0.42°.
 
 Limits
 ------

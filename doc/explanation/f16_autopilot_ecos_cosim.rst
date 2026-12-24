@@ -12,7 +12,7 @@ F-16 Autopilot Closed Loop → Four Sensor FMUs → Flight Software Co-Simulatio
 
 ``examples/f16_autopilot_ecos`` closes the loop the trim flyouts leave open:
 Aetherion's ``F16Plant.fmu`` and ``F16Autopilot.fmu`` co-simulated as a
-100 Hz sampled control loop, flying NASA TM-2015-218675's four closed-loop
+250 Hz sampled control loop, flying NASA TM-2015-218675's four closed-loop
 autopilot check-cases — while the four Hemerion sensor FMUs ride the same
 truth with the same wiring as :ref:`f16_trim_ecos_cosim`, consumed by **the
 same** ``f16_flight_computer`` executable, reused unchanged.
@@ -81,8 +81,9 @@ every instance steps, *then* connections transfer, so the plant flies
 [t, t+h] on surfaces the autopilot computed from the state at t−h — one
 communication step late, whatever the stepping order. What the host can
 choose is h. A one-step delay at h costs about the loop phase of zero-delay
-ZOH at 2h, so **h = 0.01 s puts the co-simulation at the standalone's own
-recommended cadence**. The control law itself is stateless — a pure LQR gain
+ZOH at 2h, so h = 0.01 s would put the co-simulation at the standalone's own
+recommended cadence. The 0.004 s used here is **inside it**, and is the one
+step of every example that runs the filter (:ref:`adr_0001`). The control law itself is stateless — a pure LQR gain
 evaluation, no integrators — so cadence and delay are the *only* differences
 between the two drivers of the same DML. The measured responses below land
 on the published solutions.
@@ -90,7 +91,7 @@ on the published solutions.
 Two-rate sensors
 ----------------
 
-The sensors do not follow the loop down to 0.01 s. Ecos' fixed-step
+The sensors do not all follow the loop down to 0.004 s. Ecos' fixed-step
 algorithm takes a per-instance step-size hint, stepping that instance every
 Nth base step with dt = N × base:
 
@@ -103,14 +104,14 @@ Nth base step with dt = N × base:
      - effective rate
    * - plant, autopilot
      - — (base)
-     - 100 Hz loop
+     - 250 Hz loop
    * - GPS
      - 0.1 s
      - one NAV-PVT per step of its own = **10 Hz**, as in the trim example —
        the GPS FMU needed no change
    * - IMU
      - — (base)
-     - exactly one frame per base step = 100 Hz
+     - exactly one frame per base step = 250 Hz
    * - BMP390, MMC5983MA
      - — (base)
      - whatever ODR the flight computer programs; stepping rate is irrelevant
@@ -195,7 +196,8 @@ rather than retyped — every response panel draws its own cause.
 
 **These runs are unpaced, and that is the right configuration here.** The trim
 example needs ``--rtf 1`` because it steps at 10 Hz and finishes far faster
-than wall clock, starving the polled I2C parts. This example steps at 100 Hz
+than wall clock, starving the polled I2C parts. This example stepped at 100 Hz
+when these runs were made
 and is the slower of the two by a wide margin: measured, it advances about
 **0.15 s of flight per wall-clock second**, so ``--rtf 1`` cannot bind and
 would only mislabel the run. The polled parts are the beneficiaries — check
@@ -294,8 +296,8 @@ looking complete.
    :width: 100%
    :alt: Four stacked panels of sample interval against time — GPS flat at 100 ms, IMU at 10 ms, and the two I2C parts scattered between 0 and about 500 ms
 
-   The two-rate scheme, measured rather than asserted. The plant and the
-   autopilot run at 100 Hz because the control loop needs it; the sensors do
+   The two-rate scheme, measured rather than asserted, at the 0.01 s step used
+   until 2026-12-24. The plant and the autopilot ran at 100 Hz because the control loop needs it; the sensors do
    not follow them down, and Ecos' per-instance step-size hint is what holds
    them apart. This is the evidence the hints did what they were for, over
    check-case 13.3's 240 s window:

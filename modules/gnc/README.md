@@ -64,8 +64,8 @@ Indices are never hard-coded: the skeleton is written against the generated bloc
 
 | Stream | Rate | Why |
 |---|---|---|
-| IMU → state propagation | **100 Hz**, one strapdown step per sample | What the co-simulation can verify: at `--step 0.01` the IMU FMU emits exactly one sample per step from the plant state of that step. A faster part rate inside a step only repeats the held input (the plant is zero-order-held between communication points), so 500 Hz would add samples, not information, until the FMUs emit at sub-step cadence. |
-| Covariance prediction | ≤ 100 Hz, batched over IMU samples if the timing budget needs it (step 11) | |
+| IMU → state propagation | **250 Hz**, one strapdown step per sample | One rate for the firmware, the co-simulation and the PX4 bridge (ADR-0001), and what the co-simulation can verify: at `--step 0.004` the IMU FMU emits exactly one sample per step from the plant state of that step. A faster part rate inside a step only repeats the held input (the plant is zero-order-held between communication points), so 500 Hz would add samples, not information, until the FMUs emit at sub-step cadence. |
+| Covariance prediction | ≤ 250 Hz, batched over IMU samples if the timing budget needs it (step 11) | |
 | GNSS position + velocity | **10 Hz** | One NAV-PVT per 0.1 s, as every example emits it (`--gps-period`, independent of `--step`). The receiver's error is correlated over ~100 s, so 18 Hz would add little independent information for a higher interrupt load. Delayed fixes are applied at their validity time from the arrival stamps (step 10). |
 | Barometer | the ODR the flight computer programs the BMP390 to | |
 
@@ -106,7 +106,7 @@ sample, covariance prediction possibly batched, sequential scalar updates. It wi
   Earth rotation since t0, `w_e x r` for velocity, the NED covariance rotated into LCI, US1976 pressure altitude.
   `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the right-invariant error coordinates.
 
-One snapshot is a whole `SquareRootFilter` (about 1.3 KB); the host flight computer keeps 256 (2.55 s at 100 Hz). The
+One snapshot is a whole `SquareRootFilter` (about 1.3 KB); the host flight computer keeps 640 (2.55 s at 250 Hz). The
 target's window and its cost are step 11's to measure.
 
 `geodeticFromState` reads an estimate back out as geodetic position, NED velocity and ZYX Euler angles, the exact

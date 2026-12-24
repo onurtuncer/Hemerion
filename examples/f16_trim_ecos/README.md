@@ -150,7 +150,7 @@ python compare_navigation.py --truth results/f16_truth.csv \
 `results/nav_estimate.csv`). Do not start `f16_flight_computer` as well.
 
 ```
-./f16_trim_cosim --gnc --seed 11 --stop 20 --step 0.01 --gps-period 0.1 --imu-rate 100 --rtf 0
+./f16_trim_cosim --gnc --seed 11 --stop 20 --step 0.004 --gps-period 0.1 --imu-rate 250 --rtf 0
 python compare_navigation.py --truth results/f16_truth.csv --estimate results/nav_estimate.csv
 ```
 

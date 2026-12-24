@@ -18,8 +18,8 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 #
 # Seed convention (step7-log-batch.yml's): seed N is the host's --seed N and,
 # with turbulence, --turbulence-seed N, so the same seed in both batches is the
-# same flight. The rates and the step are fixed, not inputs: IMU 100 Hz, GNSS
-# 10 Hz, --step 0.01.
+# same flight. The rates and the step are fixed, not inputs: IMU 250 Hz, GNSS
+# 10 Hz, --step 0.004.
 #
 # The plant FMU comes from the Aetherion build pinned in
 # cmake/aetherion_plant_version.cmake. This workflow does not build it: it

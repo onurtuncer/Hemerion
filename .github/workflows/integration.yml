@@ -1,7 +1,7 @@
 name: Integration (sensor fusion)
 
 # One small end-to-end case as a gate: NESC check-case 11 in calm air, seed 11,
-# 20 simulated seconds at the baseline rates (IMU 100 Hz, GNSS 10 Hz, 0.01 s
+# 20 simulated seconds at the baseline rates (IMU 250 Hz, GNSS 10 Hz, 0.004 s
 # step), through the five sensor FMUs and the on-target drivers, then replayed
 # by Aetherion's reference filter (EKFReplay, nav-baro-gnss16). The plant FMU,
 # the replay and LogContract.h all come from the Aetherion commit pinned in
@@ -184,8 +184,8 @@ jobs:
           for run in a b; do
             dir="integration-case11/gnc-${run}"
             mkdir -p "${dir}"
-            (cd "${dir}" && timeout 600 "${BIN}/f16_trim_cosim" --gnc --seed 11 --stop 20 --step 0.01 \
-              --gps-period 0.1 --imu-rate 100 --rtf 0 2>&1 | tee cosim.log)
+            (cd "${dir}" && timeout 600 "${BIN}/f16_trim_cosim" --gnc --seed 11 --stop 20 --step 0.004 \
+              --gps-period 0.1 --imu-rate 250 --rtf 0 2>&1 | tee cosim.log)
           done
           python3 hemerion/examples/f16_trim_ecos/compare_navigation.py \
             --truth integration-case11/gnc-a/results/f16_truth.csv \

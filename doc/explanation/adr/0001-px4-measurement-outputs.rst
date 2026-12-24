@@ -245,8 +245,10 @@ Implementation sequence
 -----------------------
 
 1. The contract pin and its checks. Done with this record.
-2. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
-   and integration gate, with Aetherion's golden vectors.
+2. The switch to 250 Hz: step, noise densities, history, READMEs and
+   integration gate. Done. The new baseline is not accepted yet: the filter's
+   float32 storage has to be settled first (:ref:`gnc_rate_250`). After that,
+   record the 50-seed campaign, and Aetherion's golden vectors, at 250 Hz.
 3. IMU, barometer and GNSS outputs. Done.
 4. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008. Done for three seeds with a script
@@ -294,6 +296,13 @@ Checked on 2026-12-24, on Linux with GCC 14:
 * Two runs with one seed give identical samples.
 * PX4 v1.18.0 flew the F-16 on these samples for three seeds. See
   :ref:`gnc_px4_comparison`.
+* At an explicit 100 Hz, the build with the longer history and the density
+  defaults gives the same estimate, bit for bit, as the one before.
+* The integration gate passes at 250 Hz against the pinned Aetherion.
+* The four autopilot check-cases pass their reference checks at the 4 ms step.
+* Case 11 over 20 seeds: **the filter is less consistent at 250 Hz than at
+  100 Hz**. The cause is float32 storage in the filter, see
+  :ref:`gnc_rate_250`.
 
 Not checked: the Allan deviation of the published stream, the load on the
 target, and Windows.

@@ -147,7 +147,7 @@ def truth_in_lci(truth: dict[str, np.ndarray], sidecar: dict[str, str], t: np.nd
     def at(name: str) -> np.ndarray:
         return np.interp(t, truth["time"], truth[name])
 
-    # Angles are interpolated as they are: at 0.01 s truth steps nothing here comes near a wrap.
+    # Angles are interpolated as they are: at 0.004 s truth steps nothing here comes near a wrap.
     lat = np.radians(at("out.lat_deg"))
     lon = np.radians(at("out.lon_deg"))
     h = at("out.alt_m")

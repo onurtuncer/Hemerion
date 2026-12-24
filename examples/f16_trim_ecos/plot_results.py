@@ -602,7 +602,7 @@ def interpolate(times: list[float], values: list[float], t: float) -> float:
     """Linear interpolation onto an arbitrary time, clamped at both ends.
 
     The truth log is on the 0.1 s communication grid while the sensor logs are
-    on their own -- 100 Hz for the IMU, whatever the flight computer's loop
+    on their own -- 250 Hz for the IMU, whatever the flight computer's loop
     achieved for the two I2C parts -- so
     every residual on these figures needs truth resampled onto a sensor's
     stamps. Nearest-sample would quantise a sub-metre residual against a

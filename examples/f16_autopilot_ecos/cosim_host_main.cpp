@@ -30,8 +30,7 @@
 /// example, feeding the same f16_flight_computer executable -- this example
 /// deliberately has no flight computer of its own.
 ///
-/// **Why the communication step is 0.01 s here, not the trim example's
-/// 0.1 s.** Aetherion's standalone 13.x examples evaluate their DML LQR as a
+/// **Why the communication step has to be short.** Aetherion's standalone 13.x examples evaluate their DML LQR as a
 /// zero-order-hold discrete controller at the integration step rate --
 /// feedback read from the *current* state, surfaces applied over that same
 /// step, no transport delay -- at a recommended 0.02 s (their headers warn
@@ -40,17 +39,19 @@
 /// connections transfer -- so the plant flies [t, t+h] on surfaces computed
 /// from its state at t-h, one communication step late, and no stepping order
 /// changes that. What the host can choose is h. A one-step delay at h costs
-/// about the loop phase of zero-delay ZOH at 2h, so h = 0.01 s puts this
-/// co-simulation at the standalone's own recommended cadence. The control
+/// about the loop phase of zero-delay ZOH at 2h, so h = 0.01 s would put this
+/// co-simulation at the standalone's own recommended cadence, and the 0.004 s
+/// used here, the one step of every example that runs the filter (ADR-0001),
+/// is inside it. The control
 /// law itself is stateless (DAVEMLControlModel::evaluate() is const -- pure
 /// LQR gains, no integrators), so cadence and delay are the *only*
 /// differences between the two drivers of the same DML.
 ///
-/// **The sensors do not follow the loop down to 0.01 s.** Ecos'
+/// **The sensors do not all follow the loop down to 0.004 s.** Ecos'
 /// fixed_step_algorithm takes a per-instance step-size hint and steps that
 /// instance every Nth base step with dt = N x base. The GPS FMU emits one
 /// NAV-PVT per do_step whatever dt is, so a 0.1 s hint keeps the 10 Hz
-/// navigation rate of the trim example. The IMU at 100 Hz emits exactly one
+/// navigation rate of the trim example. The IMU at 250 Hz emits exactly one
 /// frame per base step, and the
 /// BMP390 and MMC5983MA convert at whatever ODR the flight computer programs
 /// into their registers regardless of stepping -- base rate for all three.
@@ -229,10 +230,10 @@ struct Options
   double heading0_deg = 45.0;  // north-east; also the reference courseline for 13.4
   double roll0_deg = -0.172;
   // Base communication step: the closed loop's cadence (see the file header
-  // for why 0.01 s and not the trim example's 0.1 s).
-  double step_s = 0.01;
+  // for why it has to be short).
+  double step_s = 0.004;
   double gps_period_s = 0.1;     // GPS step-size hint == NAV-PVT period (10 Hz)
-  double imu_rate_hz = 100.0;    // IMU output data rate
+  double imu_rate_hz = 250.0;    // IMU output data rate
   double realtime_factor = 0.0;  // 0 = run as fast as possible
   // How long the bus parts' FMUs hold the first step for the flight computer to
   // bring them up (their bring_up_timeout_s). 0 = do not hold.
@@ -384,7 +385,7 @@ void print_usage()
                "  --f16       path to Aetherion's F16Plant.fmu (default: configure-time location)\n"
                "  --ap        path to Aetherion's F16Autopilot.fmu (default: configure-time location)\n"
                "  --gps/--imu/--baro/--mag  paths to the packaged Hemerion sensor FMUs\n"
-               "  --imu-rate  IMU output data rate [Hz] (default 100 = one frame per base step)\n"
+               "  --imu-rate  IMU output data rate [Hz] (default 250 = one frame per base step)\n"
                "  --gps-period  NAV-PVT period [s] (default 0.1 = the 10 Hz of the trim example;\n"
                "              must be a whole number of base steps)\n"
                "  --dyn-model u-blox dynModel platform code (default 8 = airborne <4 g; every\n"
@@ -430,7 +431,7 @@ void print_usage()
                "  --turbulence-seed  turbulence RNG seed (default 1); one seed is one realisation\n"
                "  --atmosphere  non-standard day as deltaT_K,deltaP_sl_Pa (default 0,0 = the ISA)\n"
                "  --stop      simulation stop time [s] (default: the case's reference window)\n"
-               "  --step      base communication step [s] (default 0.01; this is the closed\n"
+               "  --step      base communication step [s] (default 0.004; this is the closed\n"
                "              loop's sample period AND its transport delay -- see the file header)\n"
                "  --csv       plant truth output CSV (default results/f16_truth.csv)\n"
                "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n"

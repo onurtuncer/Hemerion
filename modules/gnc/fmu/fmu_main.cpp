@@ -184,8 +184,8 @@ private:
 class GncFmu final : public fmu4cpp::fmu_base
 {
 public:
-  /// The filter: 256 IMU snapshots (2.55 s at 100 Hz) for late GNSS fixes, as the host flight computer keeps.
-  using Filter = NavigationFilter<256, 512, 64>;
+  /// The filter: 640 IMU snapshots (2.55 s at 250 Hz) for late GNSS fixes, as the host flight computer keeps.
+  using Filter = NavigationFilter<640, 512, 64>;
 
   FMU4CPP_CTOR(GncFmu)
   {

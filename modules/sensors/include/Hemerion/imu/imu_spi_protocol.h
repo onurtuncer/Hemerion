@@ -89,7 +89,7 @@ inline constexpr std::uint8_t kImuSpiControlStartup = kImuSpiControlFifoEnable |
 
 /// Capacity of the part's sample FIFO [bytes]. Sized so a controller polling
 /// at a leisurely rate cannot overrun it: 16 KiB holds ~420 raw-sample frames,
-/// i.e. four seconds of a 100 Hz part.
+/// i.e. 1.7 seconds of a 250 Hz part.
 inline constexpr std::size_t kImuSpiFifoCapacityBytes = 16384;
 
 /// @brief Builds the command byte opening a transfer.

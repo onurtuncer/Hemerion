@@ -8,7 +8,7 @@
 
 Flies one NESC check-case through its host with --gnc once per seed -- f16_trim_cosim for 11 and 12,
 examples/f16_autopilot_ecos's f16_autopilot_cosim for 13.1 to 13.4 -- at the sensor-fusion baseline (IMU
-100 Hz, GNSS 10 Hz, --step 0.01) and unpaced (--rtf 0: gnc.fmu runs in lockstep, so the result is a function
+250 Hz, GNSS 10 Hz, --step 0.004) and unpaced (--rtf 0: gnc.fmu runs in lockstep, so the result is a function
 of the seed alone and pacing would only cost wall time). Seed N is the host's --seed N -- each sensor's seed is
 hashed from it -- and, with turbulence on, --turbulence-seed N: step7-log-batch.yml's convention, so one
 integer names the whole realisation and the same seed in both batches is the same flight.
@@ -80,7 +80,7 @@ def host_path(args: argparse.Namespace) -> Path:
 def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
     out.mkdir(parents=True, exist_ok=False)
     command = [str(host), "--gnc", "--case", args.case, "--seed", str(seed), "--stop", f"{args.stop:g}",
-               "--step", "0.01", "--gps-period", "0.1", "--imu-rate", "100", "--rtf", "0"]
+               "--step", "0.004", "--gps-period", "0.1", "--imu-rate", "250", "--rtf", "0"]
     if args.turbulence > 0.0:
         command += ["--turbulence", f"{args.turbulence:g}", "--turbulence-seed", str(seed)]
     if args.gps_latency is not None:

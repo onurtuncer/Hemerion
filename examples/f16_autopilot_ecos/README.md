@@ -33,7 +33,7 @@ changes is the flight: the maneuvers excite exactly the states a straight-and-le
 unobservable (13.3 and 13.4 especially), which is what makes these runs the sensor-fusion exercise the EKF in
 `modules/gnc` needs, with every stack in band throughout.
 
-## Why the communication step is 0.01 s, not 0.1 s
+## Why the communication step is 0.004 s
 
 Aetherion's standalone 13.x examples evaluate their DML LQR as a **zero-order-hold discrete controller at the
 integration step rate** — feedback read from the *current* state, surfaces applied over that same step, no
@@ -42,19 +42,20 @@ transport delay — at a recommended 0.02 s; their headers warn that dt = 0.1 di
 An Ecos co-simulation cannot reproduce zero delay: it is a Jacobi master — every instance steps, *then*
 connections transfer — so the plant flies [t, t+h] on surfaces the autopilot computed from the state at
 t−h, one communication step late, whatever the stepping order. What the host can choose is h. A one-step
-delay at h costs about the loop phase of zero-delay ZOH at 2h, so **h = 0.01 s puts this co-simulation at
-the standalone's own recommended cadence**. The control law itself is stateless (a pure LQR gain evaluation,
+delay at h costs about the loop phase of zero-delay ZOH at 2h, so h = 0.01 s would put this co-simulation at
+the standalone's own recommended cadence. The 0.004 s used here is **inside it**, and is the one step of every
+example that runs the filter (ADR-0001). The control law itself is stateless (a pure LQR gain evaluation,
 no integrators), so cadence and delay are the *only* differences between the two drivers of the same DML —
 and the measured responses below land on the published solutions.
 
-**The sensors do not follow the loop down to 0.01 s.** Ecos' fixed-step algorithm takes a per-instance
+**The sensors do not all follow the loop down to 0.004 s.** Ecos' fixed-step algorithm takes a per-instance
 step-size hint, stepping that instance every Nth base step with dt = N × base:
 
 | instance | hint | effective rate |
 |---|---|---|
-| plant, autopilot | — (base) | 100 Hz loop |
+| plant, autopilot | — (base) | 250 Hz loop |
 | GPS | 0.1 s | one NAV-PVT per step of its own = **10 Hz**, as in the trim example |
-| IMU | — (base) | `lround(0.01 × 100)` = exactly one frame per base step = 100 Hz |
+| IMU | — (base) | `lround(0.004 × 250)` = exactly one frame per base step = 250 Hz |
 | BMP390, MMC5983MA | — (base) | whatever ODR the flight computer programs; stepping rate is irrelevant |
 
 ## `cmd.latOffset_ft` is feedback, not a setpoint

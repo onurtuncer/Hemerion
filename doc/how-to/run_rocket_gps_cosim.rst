@@ -126,7 +126,8 @@ buffered before it took over.
 (``--rocket`` is only needed when Aetherion was not installed at configure
 time; see :ref:`rocket_gps_ecos_setup`.)
 
-The default flight is Scenario 17's own 200 s window at a 0.1 s communication
+The transcripts below were recorded with the 100 Hz IMU used until 2026-12-24;
+the IMU now runs at 250 Hz. The default flight is Scenario 17's own 200 s window at a 0.1 s communication
 step — a 10 Hz GPS navigation rate. Stage 1 burns out and separates at
 t = 37.4 s, the vehicle **coasts for 94 s**, stage 2 ignites at t = 131.8 s and
 burns out at t = 193 s, and the run ends 7 s later with the vehicle at 236 km
