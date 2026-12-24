@@ -161,7 +161,8 @@ inline void calibrate_gnc_magnetometer(ecos::parameter_set& parameters,
   // The filter's hard-iron state then starts at what a calibration leaves, not at an unknown installation's 2 uT.
   parameters["gnc::init_sigma_mag_bias_ut"] = kCalibratedBiasSigma_ut;
   std::cout << "[cosim] magnetometer calibrated from " << run.readings << " readings, tilt up to " << tilt_deg
-            << " deg: largest field error " << run.before_ut << " uT before, " << run.after_ut << " uT after\n";
+            << " deg: largest field error " << run.before_ut << " uT before, " << run.after_ut
+            << " uT after; the fit's own uncertainty " << run.correction.uncertainty_ut << " uT\n";
 }
 
 /// @brief The GNC FMU's estimate, written as nav_estimate.csv.

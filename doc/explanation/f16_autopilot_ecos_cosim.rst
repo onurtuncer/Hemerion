@@ -49,8 +49,9 @@ Why these runs matter to the sensors: a straight-and-level flyout leaves
 heading, tilt and IMU-bias states only weakly observable, which is why
 case 11 is a *consistency* reference rather than a fusion test. The 13.x
 maneuvers — 13.3 and 13.4 especially — excite exactly those states with
-every stack in band throughout. These are the runs the EKF in ``modules/gnc``
-will be exercised on.
+every stack in band throughout. The navigation filter is flown on them, and in the loop, in
+:ref:`gnc_closed_loop`; the turns of 13.3 are what lets it tell heading from
+hard iron (:ref:`gnc_magnetometer`).
 
 .. seealso::
 

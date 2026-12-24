@@ -991,6 +991,8 @@ where the geodetic rotation vanishes and nothing else could have masked it.
    sidecar and the analysis reads it, so there is one field model in one
    language.
 
+.. _sensor_magnetic_calibration:
+
 Calibrating the installation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1038,16 +1040,62 @@ turn the heading error goes from **11.55° to 0.012°**.
    another reference, usually the IMU, and until that exists a heading built
    on this correction can carry a constant rotation the fit cannot see.
 
-.. note::
+**Too few directions.** The fit needs the field from many directions in body axes,
+so the vehicle has to tilt as well as turn. Readings spun about a single axis
+trace a circle that infinitely many ellipsoids contain. They come back as
+``kDegenerate``, with the correction left at identity.
 
-   Nothing in the examples calls it yet, and that is a property of the
-   scenarios rather than an omission: an ellipsoid fit needs attitude coverage,
-   and the NESC check-cases are trimmed flight. Case 11 holds one attitude for
-   200 s. Exercising this end to end needs a calibration manoeuvre — a scenario
-   that does not exist here — so what is covered is the estimator and its
-   refusals. It refuses rather than guesses: 720 samples spun about a single
-   axis, which trace a circle that infinitely many ellipsoids contain, come
-   back as ``kDegenerate`` with the correction left at identity.
+A little tilt is more dangerous than none. The equations can then be solved and
+the ellipsoid fits the readings, but noise decides its shape on the side nobody
+looked at. With 10° of tilt the result is on average twice as wrong as the worst
+uncorrected installation. Until 2026-12-24 the fit reported that as success.
+
+It now estimates its own error. The residual of the fit gives the noise, and the
+normal matrix says how that noise spreads into the correction for a field from
+any direction, seen or not. The worst of 26 directions is
+``MagCorrection::uncertainty_ut``. Above 0.2 µT the fit answers ``kUncertain`` and
+leaves the correction untouched. Two choices matter:
+
+* **The noise has a floor of 0.04 µT per reading**, the part's own. A simulation
+  without noise fits any manoeuvre perfectly, and must not make a narrow one look
+  certain.
+* **It is one standard deviation, not a bound.** Over 300 drawn installations for
+  each combination of tilt, latitude (0°, 36°, 41°, 70°) and noise (0.04 µT and
+  0.4 µT), accepted corrections were wrong by up to 4.7 times the estimate, so by
+  less than 1 µT. For refused ones the estimate is too small, because noise then
+  also biases the fit. That does not matter for the decision.
+
+How much tilt is enough depends on the place, because the headings only move the
+horizontal part of the field:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - Place
+     - Refused at
+     - Accepted from
+   * - Magnetic field nearly level (0° N)
+     - –
+     - 25° or less
+   * - 36° N, the F-16 cases
+     - 25°
+     - 30°
+   * - 41° N, Istanbul's latitude
+     - 30°
+     - 35°
+   * - 70° N, field steep
+     - 35°
+     - 45° in five of six installations, 60° in all
+
+All rows are for 75.7° W and the part's own noise. With ten times the noise only 90°
+is enough at 36° and 41° N, and nothing is at 70° N.
+
+What the estimate does not know about is the rotation in the warning above.
+
+The co-simulation hosts fly a calibration before the flight on request
+(:ref:`howto_magnetometer`). What it does for the navigation filter is described
+in :ref:`gnc_mag_calibration`.
 
 Sensor timing
 -------------

@@ -130,10 +130,8 @@ master in lockstep instead of as a separate process:
   GPS first, so a fix is queued before the IMU samples that pass its validity time.
 * **Initial state** through the `init_*` inputs, connected from the plant. Ecos transfers connections only after
   every model has left initialisation, so they are latched, and the filter started, at the first `do_step`.
-* **Parameters:** the LCI origin (`lat0_deg`, `lon0_deg`, `alt0_m`), `fix_period_s`, `imu_range_dps`, the
-  continuous-time tuning and the initial sigmas.
-* **Outputs:** the geodetic read-out, the 25 state values and 19 sigmas under the `nav_estimate.csv` column names (the
-  host's `NavLogger` writes them unchanged), counters and NIS means.
+* **Variables:** all listed in `doc/reference/gnc_fmu.rst`; `scripts/check_gnc_fmu_reference.py` keeps that page and the
+  FMU in step.
 * **Magnetometer:** off by default. `use_magnetometer` = 1 (host option `--gnc-mag <uT>`) also drives the MMC5983MA
   and fuses it. `mag_cal_*` hold a hard- and soft-iron calibration, applied before the filter (`--mag-calibrate`).
 

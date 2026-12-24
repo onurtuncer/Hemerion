@@ -73,7 +73,8 @@ filter inside the Ecos master in lockstep. Either one writes
 ``results/nav_estimate.csv`` for ``compare_navigation.py``.
 :ref:`gnc_navigation` describes both, with block diagrams of the measurement
 preprocessing, the rewind-and-replay handling of late fixes and the FMU's
-wiring.
+wiring. Batches, late fixes and the magnetometer have their own guides:
+:ref:`gnc_navigation_howto` and :ref:`howto_magnetometer`.
 
 Verifying
 ---------
