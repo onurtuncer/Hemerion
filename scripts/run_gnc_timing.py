@@ -54,10 +54,10 @@ def main():
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         text = uart.read_text(encoding="utf-8", errors="replace") if uart.is_file() else ""
 
-    print(f"{'GNSS latency':>12} {'step':>5} {'mean':>10} {'max':>10}   share of a 4 ms step at 1 instruction per cycle")
+    print(f"{'GNSS latency':>12} {'step':>6} {'mean':>10} {'max':>10}   share of a 4 ms step at 1 instruction per cycle")
     for latency, step, mean, largest in re.findall(
             r"TIMING latency_ms=(\d+) step=(\w+) n=\d+ min=\d+ mean=(\d+) max=(\d+)", text):
-        print(f"{latency:>9} ms {step:>5} {mean:>10} {largest:>10}   {100.0 * int(largest) / STEP_CYCLES:5.1f} %")
+        print(f"{latency:>9} ms {step:>6} {mean:>10} {largest:>10}   {100.0 * int(largest) / STEP_CYCLES:5.1f} %")
     for line in re.findall(r"STACK .*", text):
         print(line.strip())
     bad = [line.strip() for line in re.findall(r"CHECK .*", text)

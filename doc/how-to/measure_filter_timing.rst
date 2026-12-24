@@ -50,14 +50,16 @@ It takes about five minutes. The figures are **instructions, not cycles**.
    Renode 1.15.3 computes ``vmaxnm.f64`` wrongly. The filter uses it, and every
    prediction fails there.
 
-Change the history
-------------------
+Change the history or the replay budget
+---------------------------------------
 
 .. code-block:: bash
 
-   cmake --preset renode-h743 -DHEMERION_GNC_TIMING_HISTORY=128
+   cmake --preset renode-h743 -DHEMERION_GNC_TIMING_HISTORY=128 \
+       -DHEMERION_GNC_TIMING_REPLAY=3
 
-Latencies that do not fit the history are left out.
+Latencies that do not fit the history are left out. A replay budget of 0
+re-runs a late fix in one step.
 
 See also
 --------

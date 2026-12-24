@@ -85,6 +85,8 @@ def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
         command += ["--turbulence", f"{args.turbulence:g}", "--turbulence-seed", str(seed)]
     if args.gps_latency is not None:
         command += ["--gps-latency", f"{args.gps_latency:g}"]
+    if args.gnc_replay is not None:
+        command += ["--gnc-replay", str(args.gnc_replay)]
     meta: dict[str, object] = {"case": args.case, "seed": seed, "stop_s": args.stop, "turbulence": args.turbulence,
                                "command": command}
     start = time.monotonic()
@@ -126,6 +128,7 @@ def main() -> int:
     parser.add_argument("--turbulence", type=float, default=8.0,
                         help="MIL-F-8785C W20 [m/s], 0 for calm air (default 8, as step 7's batch)")
     parser.add_argument("--gps-latency", type=float, help="receiver latency [s], passed to the host")
+    parser.add_argument("--gnc-replay", type=int, help="replay budget for late fixes, passed to the host (0: at once)")
     parser.add_argument("--timeout-s", type=float, help="per run (default max(600, 3 x stop + 300))")
     parser.add_argument("--out", type=Path, required=True, help="output directory (its seed directories must not exist)")
     args = parser.parse_args()

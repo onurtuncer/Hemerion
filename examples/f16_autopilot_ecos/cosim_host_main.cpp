@@ -270,6 +270,7 @@ struct Options
   // How long after closing an epoch the receiver delivers its solution. 0 is
   // the instantaneous receiver this example had before; see --gps-latency.
   double gps_latency_s = 0.0;
+  int gnc_replay = 0;  ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
   int seed = 0;
   // Overrides the derived GPS seed, because this page's GPS figures were
   // published against particular values of it.
@@ -401,6 +402,8 @@ void print_usage()
                "  --imu-range  IMU full scale in deg/s: 250, 500 or 2000 (default 2000, the launch-vehicle\n"
                "              part). Pass the same value to f16_flight_computer -- sensitivity is not\n"
                "              on the wire, so both ends must be configured alike\n"
+               "  --gnc-replay  with --gnc: re-run a late fix over several steps, at most this many IMU\n"
+               "              intervals per sample, as on the target (default 0 = at once; 2 or more)\n"
                "  --gps-latency  receiver processing latency [s] (default 0). A real receiver\n"
                "              delivers an epoch's solution 50-200 ms after closing it; at the\n"
                "              trim speed that is 9-34 m of position error along the velocity\n"
@@ -448,7 +451,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 32> kValueOptions = { {
+constexpr std::array<ValueOption, 33> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -504,6 +507,14 @@ constexpr std::array<ValueOption, 32> kValueOptions = { {
         }
       } },
     { "--gps-seed", [](Options& o, const char* v) { o.gps_seed = std::stoi(v); } },
+    { "--gnc-replay",
+      [](Options& o, const char* v) {
+        o.gnc_replay = std::stoi(v);
+        if (o.gnc_replay < 0 || o.gnc_replay == 1)
+        {
+          throw std::invalid_argument("--gnc-replay must be 0 (at once), or 2 and more: 1 never catches up");
+        }
+      } },
     { "--gps-latency",
       [](Options& o, const char* v) {
         o.gps_latency_s = std::stod(v);
@@ -964,7 +975,8 @@ int main(int argc, char** argv)
                                              options.lon0_deg,
                                              options.alt0_ft * kFeetToMetres,
                                              options.gps_period_s,
-                                             options.imu_range);
+                                             options.imu_range,
+                                             options.gnc_replay);
     }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;

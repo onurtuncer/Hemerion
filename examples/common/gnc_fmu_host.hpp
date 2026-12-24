@@ -86,14 +86,17 @@ inline void add_gnc_model(ecos::simulation_structure& ss, const std::filesystem:
 }
 
 /// @brief The GNC FMU's parameters: the LCI frame origin the sidecar records
-/// (at the same full precision), the GNSS fix period and the gyro full scale.
+/// (at the same full precision), the GNSS fix period, the gyro full scale and
+/// the budget for replaying late fixes.
 inline void set_gnc_parameters(ecos::parameter_set& parameters,
                                double lat0_deg,
                                double lon0_deg,
                                double alt0_m,
                                double fix_period_s,
-                               hemerion::sensors::imu::ImuRange imu_range)
+                               hemerion::sensors::imu::ImuRange imu_range,
+                               int replay_intervals_per_step)
 {
+  parameters["gnc::replay_intervals_per_step"] = replay_intervals_per_step;
   parameters["gnc::lat0_deg"] = lat0_deg;
   parameters["gnc::lon0_deg"] = lon0_deg;
   parameters["gnc::alt0_m"] = alt0_m;

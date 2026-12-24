@@ -336,6 +336,68 @@ void testGate()
   check(nav.sensorHealth(MeasurementKind::kBarometer).totalGated == 3, "gate: the total keeps the history");
 }
 
+/// A spread replay (setReplayBudget) against the immediate one, on the same late fixes: never more than the budget per
+/// step, the same estimate bit for bit whenever it has caught up, and it does catch up.
+void testSpreadReplay()
+{
+  const Setup s;
+  Nav refused;
+  check(!refused.setReplayBudget(1), "spread: a budget of one never catches up and is refused");
+  // The last delay leaves the replay's start at the oldest snapshot, which the next IMU sample drops.
+  for (const std::size_t delay : { 1U, 10U, 17U, 40U, 63U })
+    for (const std::uint32_t budget : { 2U, 4U, 9U })
+    {
+      Nav a;
+      Nav b;
+      check(a.initialise(s.frame, s.qc, 0.0, s.x0, s.P0) && b.initialise(s.frame, s.qc, 0.0, s.x0, s.P0),
+            "spread: initialise");
+      check(b.setReplayBudget(budget), "spread: budget accepted");
+      std::size_t fixes = 0;
+      std::size_t caughtUp = 0;
+      std::size_t longest = 0;
+      std::size_t running = 0;
+      for (std::size_t k = 1; k <= 680; ++k)
+      {
+        const double t = static_cast<double>(k) * kImuDt;
+        if (k % 100 == 0)
+        {
+          // Off the grid, so the interval is split, and valid `delay` intervals before the newest IMU sample.
+          const double valid = (static_cast<double>(k - 1 - delay) + 0.3) * kImuDt;
+          check(a.addGnss(valid, fixAt(valid)) == FusionStatus::kApplied, "spread: immediate");
+          check(b.addGnss(valid, fixAt(valid)) == FusionStatus::kReplaying, "spread: accepted");
+          ++fixes;
+        }
+        if (k % 100 == 3)
+        {
+          // A second late one while the first is still being replayed, sometimes ahead of the replay, sometimes behind.
+          const double valid = (static_cast<double>(k - 6) + 0.5) * kImuDt;
+          (void)a.addBarometer(valid, 69690.0, 1.0F);
+          (void)b.addBarometer(valid, 69690.0, 1.0F);
+        }
+        if (k % 4 == 0)
+        {
+          (void)a.addBarometer(t, 69680.0 + static_cast<double>(k), 1.0F);
+          (void)b.addBarometer(t, 69680.0 + static_cast<double>(k), 1.0F);
+        }
+        const std::uint32_t before = b.counters().replayedIntervals;
+        a.addImu(imuAt(k));
+        b.addImu(imuAt(k));
+        check(b.counters().replayedIntervals - before <= budget, "spread: within the budget");
+        running = b.replaying() ? running + 1 : 0;
+        longest = running > longest ? running : longest;
+        if (!b.replaying())
+        {
+          ++caughtUp;
+          check(maxStateDifference(a.filter(), b.filter()) == 0.0, "spread: caught up, the immediate estimate");
+        }
+      }
+      check(fixes == 6 && !b.replaying(), "spread: the last replay has caught up");
+      check(longest <= delay / (budget - 1) + 8, "spread: catches up in about delay / (budget - 1) steps");
+      check(caughtUp > 0 && a.counters().predictFailures + b.counters().predictFailures == 0, "spread: ran");
+      check(a.counters().measurementsApplied == b.counters().measurementsApplied, "spread: every measurement once");
+    }
+}
+
 }  // namespace
 
 int main()
@@ -344,6 +406,7 @@ int main()
   testOrderMatchesManualSequence();
   testWindowAndRefusals();
   testGate();
+  testSpreadReplay();
   std::println("{} failures", fails());
   return fails() == 0 ? 0 : 1;
 }

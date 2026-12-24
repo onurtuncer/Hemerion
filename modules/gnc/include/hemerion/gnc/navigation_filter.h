@@ -27,6 +27,13 @@
 /// delayed by d seconds costs d / dt_imu extra predictions. Both are fine on the H743 host build; the target build
 /// (step 11) is where they are to be measured.
 ///
+/// **Spreading the replay.** By default a late measurement is replayed at once, in the call that hands it over. On the
+/// target that takes far longer than one IMU period (doc/explanation/gnc_navigation.rst, "Time on the target").
+/// setReplayBudget(n) spreads it: the current estimate keeps propagating without the late measurement, and each
+/// addImu() also re-runs up to n intervals on a second filter. When that one has caught up with the newest IMU sample
+/// it becomes the estimate, which is then bit-identical to the one an immediate replay gives. Every step costs n + 1
+/// intervals at most, and a measurement d intervals late takes effect after about d / (n - 1) steps.
+///
 /// **Gating (step 11).** With a GateConfig set, a measurement whose NIS exceeds its kind's limit is not applied; the
 /// update reports `gated`, the counters of the sensor in the snapshot move, and `sensorHealth()` says whether the last
 /// `unhealthyAfter` measurements of that sensor were all gated. The decision is part of the in-order run: a rewind
@@ -91,6 +98,7 @@ struct SensorHealth
 /// What became of a measurement handed to the filter.
 enum class FusionStatus : std::uint8_t
 {
+  kReplaying,   ///< late, with a replay budget: buffered, takes effect when the spread replay has caught up
   kApplied,     ///< applied now, by re-running the intervals since its validity time; its update is queued
   kPending,     ///< stamped after the newest IMU sample: held, applied when the IMU reaches it
   kTooOld,      ///< validity time at or before the oldest snapshot: refused
@@ -142,6 +150,7 @@ public:
     nodes_.clear();
     measurements_.clear();
     applied_.clear();
+    replaying_ = false;
     counters_ = {};
     frame_ = frame;
     Node first;
@@ -160,6 +169,18 @@ public:
   /// to those a rewind re-runs, so the estimate would no longer be the in-order one for the earlier ones.
   void setGate(const GateConfig& gate) { gate_ = gate; }
   [[nodiscard]] const GateConfig& gate() const { return gate_; }
+
+  /// Re-run at most `intervals` IMU intervals per addImu() for late measurements; 0, the default, replays at once. A
+  /// budget of 1 is refused: it would never catch up. Returns false then, and nothing changes.
+  bool setReplayBudget(std::uint32_t intervals)
+  {
+    if (intervals == 1)
+      return false;
+    replayBudget_ = intervals;
+    return true;
+  }
+  /// True while a spread replay has not caught up: filter() does not yet hold the late measurements.
+  [[nodiscard]] bool replaying() const { return replaying_; }
 
   /// The gate's account of `kind` as of the current estimate.
   [[nodiscard]] SensorHealth sensorHealth(MeasurementKind kind) const
@@ -203,6 +224,8 @@ public:
     runInterval(next.filter, last, next);
     nodes_.push(next);  // overwrites the oldest snapshot when full
     ++counters_.imuSamples;
+    if (replaying_)
+      continueReplay();
     pruneMeasurements();
   }
 
@@ -219,9 +242,10 @@ public:
     if (fix.hasVelocity)
       status =
           insert(t_s, MeasurementKind::kGnssVelocity, gnssVelocityMeasurement(frame_, fix, t_s), 0.0F, 0.0F, start);
-    if (position == FusionStatus::kApplied)
-      replayFrom(start);
-    return status;
+    if (position != FusionStatus::kApplied)
+      return status;
+    const FusionStatus replay = startReplay(start);
+    return status == FusionStatus::kApplied ? replay : status;
   }
 
   /// A barometer conversion valid at t: static pressure, and the pressure-altitude sigma to give the filter.
@@ -230,9 +254,7 @@ public:
     std::size_t start = 0;
     const FusionStatus status = insert(
         t_s, MeasurementKind::kBarometer, {}, static_cast<float>(pressureAltitude_m(pressure_pa)), sigma_m, start);
-    if (status == FusionStatus::kApplied)
-      replayFrom(start);
-    return status;
+    return status == FusionStatus::kApplied ? startReplay(start) : status;
   }
 
   /// The current estimate: the filter after the newest IMU sample.
@@ -268,7 +290,7 @@ private:
     std::uint32_t replayedIntervals = 0;
   };
 
-  /// Buffer a measurement. kApplied: it is late, and the caller must replayFrom(start), the newest snapshot strictly
+  /// Buffer a measurement. kApplied: it is late, and the caller must startReplay(start), the newest snapshot strictly
   /// earlier than t. Measurements of one time may be buffered together and replayed once.
   FusionStatus insert(double t_s,
                       MeasurementKind kind,
@@ -317,10 +339,44 @@ private:
     return FusionStatus::kApplied;
   }
 
-  /// Restore snapshot `start` and re-run every interval after it, with the measurements now buffered.
-  void replayFrom(std::size_t start)
+  /// Restore snapshot `start` and re-run every interval after it with the measurements now buffered: at once, or
+  /// within the budget from the next addImu() on.
+  FusionStatus startReplay(std::size_t start)
   {
     ++counters_.rewinds;
+    if (replayBudget_ == 0 && !replaying_)
+    {
+      replayAll(start);
+      return FusionStatus::kApplied;
+    }
+    // A replay under way already passes this measurement if it has not reached snapshot `start` yet.
+    if (!replaying_ || !(nodes_[start].t_s > replay_.t_s))
+      replay_ = nodes_[start];
+    replaying_ = true;
+    return FusionStatus::kReplaying;
+  }
+
+  /// Re-run the next intervals of a spread replay on replay_, correcting the snapshots it passes. It advances by at
+  /// least as many snapshots as an addImu() can drop, so the next one is always still there.
+  void continueReplay()
+  {
+    std::size_t k = 0;
+    while (k < nodes_.size() && !(nodes_[k].t_s > replay_.t_s))
+      ++k;
+    for (std::uint32_t done = 0; k < nodes_.size() && (replayBudget_ == 0 || done < replayBudget_); ++k, ++done)
+    {
+      runInterval(replay_.filter, replay_, nodes_[k]);
+      nodes_[k].filter = replay_.filter;
+      replay_.t_s = nodes_[k].t_s;
+      replay_.reading = nodes_[k].reading;
+      replay_.hasReading = nodes_[k].hasReading;
+      ++counters_.replayedIntervals;
+    }
+    replaying_ = k < nodes_.size();
+  }
+
+  void replayAll(std::size_t start)
+  {
     counters_.replayedIntervals += static_cast<std::uint32_t>(nodes_.size() - 1 - start);
     SquareRootFilter f = nodes_[start].filter;
     for (std::size_t k = start + 1; k < nodes_.size(); ++k)
@@ -408,7 +464,8 @@ private:
     }
   }
 
-  /// Forget measurements the oldest snapshot is already past: no rewind can reach them.
+  /// Forget measurements the oldest snapshot is already past: no rewind can reach them. Nor does a spread
+  /// replay still need them: it has just advanced, so it is not behind that snapshot.
   void pruneMeasurements()
   {
     const double oldest = nodes_.front().t_s;
@@ -425,6 +482,9 @@ private:
   etl::vector<AppliedUpdate, kApplied> applied_;
   NavigationCounters counters_;
   std::uint32_t nextSequence_ = 0;
+  std::uint32_t replayBudget_ = 0;  ///< intervals per addImu(); 0: replay at once
+  bool replaying_ = false;
+  Node replay_;  ///< the second filter of a spread replay, and the IMU sample it has reached
 };
 
 }  // namespace hemerion::gnc

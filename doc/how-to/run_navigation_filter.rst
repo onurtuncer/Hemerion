@@ -28,6 +28,10 @@ Do not start ``f16_flight_computer`` as well: both would master the same buses.
 ``--gnc-fmu`` points at another build of the FMU, and ``--nav-csv`` moves the
 log.
 
+To see the filter as the target runs it, with a real receiver's delay, add
+``--gps-latency 0.1 --gnc-replay 4``. A late fix is then re-run over several
+steps (:ref:`gnc_target_timing`).
+
 Run a Monte Carlo batch
 -----------------------
 

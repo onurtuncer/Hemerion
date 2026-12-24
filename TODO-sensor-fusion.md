@@ -739,9 +739,11 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       100 ms late 3.6 million, against 1.92 million cycles per step. Stack
       21 KB. A fix now costs one rewind, not two.
 - [ ] The same on a NUCLEO-H743ZI2, in cycles.
-- [ ] **Bound the replay of a late fix**: it does not fit in one 4 ms step.
-      Proposed: spread it over steps on a second filter
-      (`doc/explanation/gnc_navigation.rst`, "Time on the target").
+- [x] Replay of a late fix spread over steps, decided by Onur (2026-12-24):
+      `NavigationFilter::setReplayBudget`, 4 intervals per step on the target,
+      off by default. Peak 0.72 million instructions for any latency, was 3.6
+      million at 100 ms. Bit-identical once caught up.
+- [ ] Fly the spread replay in the autopilot cases (manoeuvres) with latency.
 - [ ] Innovation gating and sensor health, through `modules/fault`.
       **In progress (branch `gnc/step11-innovation-gating`).** Built: the gate
       in `SquareRootFilter::update` (a measurement whose whole-measurement NIS

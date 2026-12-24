@@ -105,6 +105,8 @@ sample, covariance prediction possibly batched, sequential scalar updates. It wi
   kept before their validity time and re-run the intervals since. The result does not depend on arrival order; the test
   checks it is bit-identical to on-time delivery. The window is `kHistory - 1` IMU intervals; anything older is refused
   and counted, never applied out of order.
+  `setReplayBudget(n)` spreads the re-run over IMU samples, n intervals each, so that a late fix fits in the target's 4 ms
+  step; the estimate is the same once it has caught up.
 * **Preprocessing** into the launch-centred inertial frame is double precision and heap-free: geodetic to ECEF, the
   Earth rotation since t0, `w_e x r` for velocity, the NED covariance rotated into LCI, US1976 pressure altitude.
   `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the right-invariant error coordinates.
