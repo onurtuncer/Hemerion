@@ -51,9 +51,8 @@ struct MagCalibrationRun
 
 /// @brief Calibrates the magnetometer that `config` and `seed` describe.
 ///
-/// @param tilt_deg largest pitch and roll of the manoeuvre; the headings always go all the way round. Below
-/// some 30 deg the fit still gives an answer, but a poor one (doc/explanation/gnc_navigation.rst).
-/// @throws std::runtime_error if the readings do not define the correction: too little tilt.
+/// @param tilt_deg largest pitch and roll of the manoeuvre; the headings always go all the way round.
+/// @throws std::runtime_error if the fit refuses the readings: too little tilt.
 [[nodiscard]] inline MagCalibrationRun
 calibrate_magnetometer(const sensors::mag::mmc5983ma::fmu::Mmc5983maMeasurementConfig& config,
                        std::uint64_t seed,
@@ -102,8 +101,9 @@ calibrate_magnetometer(const sensors::mag::mmc5983ma::fmu::Mmc5983maMeasurementC
   run.readings = truth.size();
   if (calibration.solve(field.intensity_nt() * 1e-3, run.correction) != sensors::mag::MagCalibrationError::kNone)
   {
-    throw std::runtime_error("the magnetic calibration did not converge: " + std::to_string(tilt_deg) +
-                             " deg of tilt do not show enough of the field's directions");
+    throw std::runtime_error("the magnetic calibration is refused: " + std::to_string(std::lround(tilt_deg)) +
+                             " deg of tilt do not show enough of the field's directions for a correction that can be "
+                             "trusted in other attitudes");
   }
 
   // What is left in any attitude, not only those of the manoeuvre: against the drawn iron and without noise.

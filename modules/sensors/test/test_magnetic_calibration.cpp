@@ -250,6 +250,95 @@ void test_insufficient_attitude_coverage_is_refused()
   CHECK(correction.soft_iron_inverse[0][0] == 1.0);
 }
 
+/// A cap of directions around the vertical, as an aircraft that tilts by `tilt_deg` shows its magnetometer.
+MagneticCalibration cap_manoeuvre(Mmc5983maMeasurementModel& model, double tilt_deg)
+{
+  Mmc5983maSensingState sensing;
+  sensing.automatic_set_reset = true;
+  MagneticCalibration calibration;
+  for (int ring = 0; ring <= 10; ++ring)
+  {
+    const double polar = tilt_deg * ring / 10.0 * std::numbers::pi / 180.0;
+    for (int k = 0; k < 60; ++k)
+    {
+      const double around = k * std::numbers::pi / 30.0;
+      const auto measured = through_the_part(model,
+                                             { kFieldUt * std::sin(polar) * std::cos(around),
+                                               kFieldUt * std::sin(polar) * std::sin(around),
+                                               kFieldUt * std::cos(polar) },
+                                             sensing);
+      calibration.add_sample(measured[0], measured[1], measured[2]);
+    }
+  }
+  return calibration;
+}
+
+/// Largest error of the correction over the whole sphere, without noise [uT].
+double true_error(const Mmc5983maMeasurementModel& model, const MagCorrection& correction)
+{
+  double worst = 0.0;
+  for (std::size_t k = 0; k < 500; ++k)
+  {
+    const auto b = truth_field(k, 500);
+    std::array<double, 3> m{};
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      m[i] = static_cast<double>(model.hard_iron_ut()[i]);
+      for (std::size_t j = 0; j < 3; ++j)
+      {
+        m[i] += static_cast<double>(model.soft_iron()[i][j]) * b[j];
+      }
+    }
+    const auto c = correction.apply(m[0], m[1], m[2]);
+    worst = std::max(worst, std::hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]));
+  }
+  return worst;
+}
+
+/// A fit that succeeds on a narrow cap and is wrong everywhere else must be
+/// refused, and the estimate behind the refusal must follow the real error.
+void test_uncertain_fits_are_refused()
+{
+  Mmc5983maMeasurementConfig config;  // the part's own noise
+  config.soft_iron_sigma = 0.02F;
+  constexpr double kNoLimit = 1.0e9;
+  std::size_t accepted = 0;
+  for (std::uint64_t seed = 1; seed <= 20; ++seed)
+  {
+    for (const double tilt_deg : { 40.0, 60.0, 90.0, 150.0 })
+    {
+      Mmc5983maMeasurementModel model(config, seed);
+      const MagneticCalibration calibration = cap_manoeuvre(model, tilt_deg);
+      MagCorrection unlimited;
+      CHECK(calibration.solve(kFieldUt, unlimited, kNoLimit) == MagCalibrationError::kNone);
+      CHECK(unlimited.uncertainty_ut > 0.0);
+
+      MagCorrection correction;
+      const MagCalibrationError error = calibration.solve(kFieldUt, correction);
+      if (unlimited.uncertainty_ut > MagneticCalibration::kMaximumUncertainty_ut)
+      {
+        CHECK(error == MagCalibrationError::kUncertain);
+        CHECK(correction.soft_iron_inverse[0][0] == 1.0 && correction.uncertainty_ut == 0.0);  // untouched
+      }
+      else
+      {
+        CHECK(error == MagCalibrationError::kNone);
+        CHECK(true_error(model, correction) < 5.0 * correction.uncertainty_ut);
+        ++accepted;
+      }
+      CHECK(tilt_deg > 50.0 || error == MagCalibrationError::kUncertain);
+      CHECK(tilt_deg < 80.0 || error == MagCalibrationError::kNone);
+    }
+  }
+  CHECK(accepted >= 40);
+
+  // Without noise the fit is exact on any cap, but a narrow one still deserves no trust.
+  config.noise_ut = 0.0F;
+  Mmc5983maMeasurementModel quiet(config, /*seed=*/5);
+  MagCorrection correction;
+  CHECK(cap_manoeuvre(quiet, 30.0).solve(kFieldUt, correction) == MagCalibrationError::kUncertain);
+}
+
 /// The other refusals, and that a reset really resets.
 void test_guards()
 {
@@ -343,6 +432,7 @@ int main()
   test_noise_widens_but_does_not_bias();
   test_insufficient_attitude_coverage_is_refused();
   test_guards();
+  test_uncertain_fits_are_refused();
   test_heading_error_is_removed();
 
   std::puts("test_magnetic_calibration: all checks passed");

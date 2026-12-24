@@ -90,6 +90,10 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME scripts.check_px4_measurement_ports
            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_px4_measurement_ports.py")
   set_tests_properties(scripts.check_px4_measurement_ports PROPERTIES LABELS "unit")
+  # The GNC FMU's reference page (scripts/check_gnc_fmu_reference.py), likewise.
+  add_test(NAME scripts.check_gnc_fmu_reference COMMAND "${Python3_EXECUTABLE}"
+                                                        "${CMAKE_CURRENT_SOURCE_DIR}/test_check_gnc_fmu_reference.py")
+  set_tests_properties(scripts.check_gnc_fmu_reference PROPERTIES LABELS "unit")
   # Two runs' value columns compared exactly (scripts/compare_run_values.py): the check that a timing change moved no
   # sensor value.
   add_test(NAME scripts.compare_run_values COMMAND "${Python3_EXECUTABLE}"

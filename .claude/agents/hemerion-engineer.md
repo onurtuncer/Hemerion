@@ -133,6 +133,16 @@ cmake --preset examples-native && cmake --build --preset examples-native
 - Before reporting, review your own diff with the `code-review` skill in this repository and fix
   what it finds at critical or major severity.
 
+## Documentation
+
+- Documentation changes in the same pull request as the code it describes (Onur, 2026-12-24).
+- `doc/` follows Diátaxis: steps for a goal in `how-to/`, facts and complete lists in
+  `reference/`, reasons and results in `explanation/`, lessons in `tutorials/`. Do not mix them;
+  link instead.
+- Search the docs, READMEs and TODO files for statements the change makes untrue.
+- Run every command a how-to gives. Where a list can be checked against the code, add the check
+  (`scripts/check_gnc_fmu_reference.py` is the example).
+
 ## Working method
 
 - Branch from `main` as `<area>/<slug>`, as the history does: `sensors/...`, `sim/...`,

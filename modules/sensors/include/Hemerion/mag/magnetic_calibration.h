@@ -68,6 +68,12 @@
 /// memory as one over ten. No allocation, no exceptions, no recursion, and
 /// every loop bound is a compile-time constant -- it is meant to run on the
 /// STM32H743 during a calibration manoeuvre, not only in a ground tool.
+///
+/// **It says how much to trust the answer.** An ellipsoid can fit a narrow
+/// manoeuvre perfectly and still be wrong everywhere else. solve() therefore
+/// estimates the error of the correction in any attitude from the same sums,
+/// reports it as MagCorrection::uncertainty_ut, and refuses with kUncertain
+/// above a limit.
 
 #pragma once
 
@@ -92,6 +98,9 @@ enum class MagCalibrationError : std::uint8_t
                       ///< shape matrix is not positive definite). Too little
                       ///< attitude coverage, or samples dominated by noise.
   kInvalidField,      ///< The expected field magnitude was not positive.
+  kUncertain,         ///< An ellipsoid fits, but the samples cover too little
+                      ///< of the sphere, or are too noisy, to trust it in
+                      ///< other attitudes: see MagCorrection::uncertainty_ut.
 };
 
 /// The correction a calibration produces.
@@ -107,6 +116,12 @@ struct MagCorrection
   /// Row-major. Scaled so a corrected sample has magnitude
   /// `expected_field_ut`.
   std::array<std::array<double, 3>, 3> soft_iron_inverse{ { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } };
+
+  /// The fit's own estimate of its error [uT]: one standard deviation of the
+  /// corrected magnitude, for the worst of 26 directions of the field,
+  /// whether the samples covered them or not. It knows about coverage and
+  /// noise. It does not know about the rotation the fit cannot see.
+  double uncertainty_ut = 0.0;
 
   /// @brief Applies the correction to one measured body-frame field [uT].
   [[nodiscard]] std::array<double, 3> apply(double x_ut, double y_ut, double z_ut) const;
@@ -126,6 +141,15 @@ public:
   /// of one -- `kDegenerate` catches the rest.
   static constexpr std::size_t kMinimumSamples = 50;
 
+  /// Least noise per reading the uncertainty is computed with [uT]: the
+  /// MMC5983MA's at its 8 ms bandwidth.
+  static constexpr double kReadingNoise_ut = 0.04;
+
+  /// Default limit on MagCorrection::uncertainty_ut [uT]. Accepted
+  /// corrections were wrong by up to five times the estimate, 1 uT at the
+  /// limit (doc/explanation/sensor_models.rst).
+  static constexpr double kMaximumUncertainty_ut = 0.2;
+
   /// @brief Folds one measurement into the normal equations.
   ///
   /// @param x_ut Measured body-frame field, X axis [uT].
@@ -140,8 +164,11 @@ public:
   ///        shape; this sets its scale, since samples alone cannot separate a
   ///        uniformly scaled soft iron from a weaker field.
   /// @param out Receives the correction on success, untouched otherwise.
+  /// @param max_uncertainty_ut Refuse a correction less certain than this [uT].
   /// @return kNone on success, else why not.
-  [[nodiscard]] MagCalibrationError solve(double expected_field_ut, MagCorrection& out) const;
+  [[nodiscard]] MagCalibrationError solve(double expected_field_ut,
+                                          MagCorrection& out,
+                                          double max_uncertainty_ut = kMaximumUncertainty_ut) const;
 
   /// @brief Discards everything accumulated so far.
   void reset();

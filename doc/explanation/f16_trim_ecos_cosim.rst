@@ -92,7 +92,7 @@ rather than a second example:
 Case 11 is the only scenario in the NESC set where all three
 environment-dependent sensor stacks are valid at the same time — the
 **cross-sensor consistency reference**: baro altitude against GPS altitude,
-magnetic heading against GPS course, all on one trajectory. It is the case the EKF in ``modules/gnc`` will be judged on.
+magnetic heading against GPS course, all on one trajectory. The navigation filter is judged on it: see :ref:`gnc_navigation`.
 
 Case 12 is that EKF's degraded-mode counterpart: the flight where fusion has
 to fall back on the IMU and the magnetometer, because everything else is
@@ -377,8 +377,9 @@ Check-case 11: the cross-sensor reference
 
    The consequence for ``modules/gnc`` is the whole point: raw magnetic
    heading is not a heading reference. The bias is constant, observable, and
-   exactly the kind of state an EKF is supposed to estimate — which is what
-   makes case 11 the flight to judge it on. GPS course, meanwhile, is not yaw
+   exactly the kind of state an EKF is supposed to estimate. The navigation filter
+   has such a state, and :ref:`gnc_magnetometer` shows what it can and cannot
+   do in this flight. GPS course, meanwhile, is not yaw
    at all (it is where the velocity vector points, not the nose), and its
    residual is the noise plus the sideslip, not an error.
 

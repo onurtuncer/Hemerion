@@ -41,6 +41,11 @@ if(Python3_Interpreter_FOUND)
            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_px4_measurement_ports.py"
                    "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_gnc_fmu.fmu")
   set_tests_properties(fmu.hemerion_gnc_fmu.px4_ports PROPERTIES LABELS "fmu")
+  # doc/reference/gnc_fmu.rst against the variables of the packaged FMU.
+  add_test(NAME fmu.hemerion_gnc_fmu.reference
+           COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_gnc_fmu_reference.py"
+                   "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_gnc_fmu.fmu")
+  set_tests_properties(fmu.hemerion_gnc_fmu.reference PROPERTIES LABELS "fmu")
   execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import fmpy" RESULT_VARIABLE hemerion_python_fmpy OUTPUT_QUIET
                                                                                                         ERROR_QUIET)
   if(hemerion_python_fmpy EQUAL 0)

@@ -196,51 +196,7 @@ process and in lockstep:
   MMC5983MA (:ref:`gnc_magnetometer`). Without it nothing brings that part up,
   its bring-up hold is off and the host reports it as ``not driven``.
 
-Interface
-~~~~~~~~~
-
-.. list-table::
-   :header-rows: 1
-   :widths: 18 42 40
-
-   * - Causality
-     - Variables
-     - Notes
-   * - parameter
-     - ``lat0_deg``, ``lon0_deg``, ``alt0_m``
-     - LCI origin; the Earth rotation angle at :math:`t_0` is zero
-   * - parameter
-     - ``fix_period_s`` (0.1), ``imu_range_dps`` (2000), ``gps_port`` (5762),
-       ``bus_wait_s`` (10)
-     - Receiver epoch period, programmed gyro range, UDP port, bus attach timeout
-   * - parameter
-     - ``gyro_noise_density``, ``accel_noise_density``, ``gyro_bias_walk``,
-       ``accel_bias_walk``, ``baro_bias_walk``, ``baro_sigma_m``,
-       ``gnss_*_sigma_*``
-     - Continuous-time tuning and the fall-back measurement sigmas
-   * - parameter
-     - ``init_sigma_*``
-     - Initial one-sigma per block, physical coordinates (Aetherion's replay
-       defaults)
-   * - input
-     - ``init_lat_deg`` … ``init_roll_rad`` (9)
-     - Initial state, read once at the first step
-   * - output
-     - ``nav_time_s``, ``lat_deg``, ``lon_deg``, ``alt_m``, ``v_*_m_s``,
-       ``yaw_rad``, ``pitch_rad``, ``roll_rad``
-     - The estimate read out geodetically (``geodeticFromState``, the exact
-       inverse of the initial-state mapping)
-   * - output
-     - The 22 packed state values and 16 sigmas, named as the
-       ``nav_estimate.csv`` columns
-     - What ``NavLogger`` writes; ``compare_navigation.py`` reads it unchanged
-   * - output
-     - ``imu_samples``, ``gnss_fixes``, ``baro_samples``, ``updates_applied``,
-       ``updates_rejected``, ``updates_too_old``, ``rewinds``,
-       ``nis_mean_*``, ``gnss_delay_max_s``
-     - Counters and running means, printed by the host at the end of a run
-
-The commands that run the filter in the loop are in :ref:`gnc_navigation_howto`.
+Every variable is listed in :ref:`gnc_fmu`.
 
 Results
 ~~~~~~~
@@ -813,6 +769,8 @@ This does not rank the filters:
 The magnetometer
 ----------------
 
+To use it, follow :ref:`howto_magnetometer`.
+
 Without a magnetometer the filter sees heading only when the aircraft
 accelerates sideways. Since 2026-12-24 it can also use the MMC5983MA, at 50 Hz.
 The hosts do so with ``--gnc-mag 0.5``; the default is off.
@@ -959,38 +917,41 @@ each flight:
 
 The case 13.3 row is over 3 seeds. No calibrated flight missed a tolerance.
 
-**Tilt matters.** Largest field error left in any attitude, over 200 drawn
-installations (5.9 µT before the correction):
+**Tilt matters.** Largest field error the fit would leave in any attitude, over 200
+drawn installations at the F-16's start position (5.9 µT before the correction):
 
 .. list-table::
    :header-rows: 1
-   :widths: 34 33 33
+   :widths: 25 25 25 25
 
    * - Largest pitch and roll
      - Mean
      - Worst
-   * - 5°
-     - refused
-     - refused
+     - The fit
    * - 10°
      - 12 µT
      - 17 µT
+     - Refuses
    * - 20°
      - 0.66 µT
      - 1.4 µT
+     - Refuses
    * - 30°
      - 0.15 µT
      - 0.48 µT
+     - Accepts
    * - 45°
      - 0.05 µT
      - 0.18 µT
+     - Accepts
    * - 90°
      - 0.02 µT
      - 0.03 µT
+     - Accepts
 
-Use 30° or more. At 10° the fit reports success and makes the readings worse than
-they were. An aircraft swung level on the ground cannot be calibrated this way;
-it has to be flown through the manoeuvre or tilted.
+The fit refuses because it estimates its own error, see
+:ref:`sensor_magnetic_calibration`. An aircraft swung level on the ground cannot
+be calibrated this way; it has to be flown through the manoeuvre or tilted.
 
 After a calibration the bias states start at 0.3 µT instead of 2 µT. In straight
 flight, where turns do not reveal the bias, this lowers the heading error from
