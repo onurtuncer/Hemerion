@@ -33,6 +33,11 @@
 /// fix that arrives after the filter has passed its validity time -- `--gps-latency` -- is applied by rewind and
 /// replay over a 2.55 s window.
 ///
+/// **Decoded samples.** The newest sample each driver decoded leaves on outputs of its own, for a master that flies an
+/// external autopilot on the same measurements the filter gets (ADR-0001). The names, units and rules are the PX4
+/// measurement contract, version 1 (interfaces/px4_measurement_v1.json, owned by Aetherion); a value is published as
+/// decoded, before the filter gates, rewinds or refuses it, and the estimate does not depend on these outputs.
+///
 /// Not here: the magnetometer (not in the filter yet; leave its FMU's bring-up timeout at 0), alignment, fault
 /// logic, and any file output -- an FMU's results are its outputs, which the host logs.
 
@@ -188,6 +193,8 @@ public:
     register_initial_state();
     register_estimate();
     register_diagnostics();
+    // Last, so that the value references of everything above are the ones hosts already use.
+    register_measurements();
   }
 
   /// Attaches to the three sensor links and brings the parts up -- before the first step, which the IMU's and the
@@ -244,6 +251,14 @@ public:
     release();
     filter_.reset();
     counters_ = {};
+    imu_out_ = {};
+    baro_out_ = {};
+    gnss_out_ = {};
+    // The epoch index is the GNSS validity time: a restarted run counts its epochs from one again.
+    epochs_ = 0;
+    nis_sum_ = {};
+    nis_count_ = {};
+    gnss_delay_max_s_ = 0.0;
   }
 
 protected:
@@ -414,6 +429,55 @@ private:
     mean("gnss_delay_max_s", &gnss_delay_max_s_, "Largest validity-to-application delay of a GNSS update [s]");
   }
 
+  /// The channels of the PX4 measurement contract this FMU decodes. A channel has all its ports or none:
+  /// scripts/check_px4_measurement_ports.py holds the packaged model description against the contract.
+  void register_measurements()
+  {
+    const auto integer = [this](const char* name, int* value, const char* description) {
+      register_integer(name, value)
+          .setCausality(causality_t::OUTPUT)
+          .setVariability(variability_t::DISCRETE)
+          .setInitial(initial_t::CALCULATED)
+          .setDescription(description);
+    };
+    const auto real = [this](const char* name, double* value, const char* description) {
+      register_real(name, value)
+          .setCausality(causality_t::OUTPUT)
+          .setVariability(variability_t::DISCRETE)
+          .setInitial(initial_t::CALCULATED)
+          .setDescription(description);
+    };
+    integer("meas_contract_version", &meas_contract_version_, "PX4 measurement contract implemented (ADR-0001)");
+
+    integer("imu_count", &imu_out_.count, "IMU samples decoded so far");
+    real("imu_t_s", &imu_out_.t_s, "Validity time of the newest IMU sample, its payload stamp [s]");
+    real("imu_f_x_m_s2", imu_out_.f_m_s2.data(), "Decoded specific force, body x (forward) [m/s^2]");
+    real("imu_f_y_m_s2", &imu_out_.f_m_s2[1], "Decoded specific force, body y (right) [m/s^2]");
+    real("imu_f_z_m_s2", &imu_out_.f_m_s2[2], "Decoded specific force, body z (down) [m/s^2]");
+    real("imu_p_rad_s", imu_out_.w_rad_s.data(), "Decoded body rate relative to inertial space, x [rad/s]");
+    real("imu_q_rad_s", &imu_out_.w_rad_s[1], "Decoded body rate relative to inertial space, y [rad/s]");
+    real("imu_r_rad_s", &imu_out_.w_rad_s[2], "Decoded body rate relative to inertial space, z [rad/s]");
+
+    integer("baro_count", &baro_out_.count, "BMP390 conversions decoded so far");
+    real("baro_t_s", &baro_out_.t_s, "Validity time of the newest conversion, SENSORTIME unwrapped [s]");
+    real("baro_p_pa", &baro_out_.p_pa, "Decoded static pressure [Pa]");
+    real("baro_temp_c", &baro_out_.temp_c, "Decoded die temperature [degC]");
+
+    integer("gnss_count", &gnss_out_.count, "NAV-PVT epochs decoded so far, with or without a fix");
+    real("gnss_t_s", &gnss_out_.t_s, "Validity time of the newest epoch [s]");
+    integer(
+        "gnss_fix_type", &gnss_out_.fix_type, "Fix type as MAVLink numbers it: 1 none, 2 two-, 3 three-dimensional");
+    real("gnss_lat_deg", &gnss_out_.lat_deg, "Decoded geodetic latitude [deg]");
+    real("gnss_lon_deg", &gnss_out_.lon_deg, "Decoded longitude [deg]");
+    real("gnss_alt_m", &gnss_out_.alt_m, "Decoded height above the WGS-84 ellipsoid [m]");
+    real("gnss_v_north_m_s", gnss_out_.v_ned_m_s.data(), "Decoded velocity relative to the Earth, north [m/s]");
+    real("gnss_v_east_m_s", &gnss_out_.v_ned_m_s[1], "Decoded velocity relative to the Earth, east [m/s]");
+    real("gnss_v_down_m_s", &gnss_out_.v_ned_m_s[2], "Decoded velocity relative to the Earth, down [m/s]");
+    real("gnss_h_acc_m", &gnss_out_.h_acc_m, "Receiver-reported horizontal accuracy, 1 sigma [m]");
+    real("gnss_v_acc_m", &gnss_out_.v_acc_m, "Receiver-reported vertical accuracy, 1 sigma [m]");
+    real("gnss_s_acc_m_s", &gnss_out_.s_acc_m_s, "Receiver-reported speed accuracy, 1 sigma [m/s]");
+  }
+
   // ---- the loop --------------------------------------------------------------------------------------------------
 
   void start_filter()
@@ -472,6 +536,7 @@ private:
           continue;
         }
         ++epochs_;
+        record_gnss();
         if (fix_.fix_type != GpsFixType::kFix3D)
         {
           continue;
@@ -490,6 +555,33 @@ private:
         drain_updates();
       }
     }
+  }
+
+  /// The epoch the driver just completed, as decoded. An epoch without a 3D fix is published too, with its fix type:
+  /// losing the fix is something the receiver reports.
+  void record_gnss()
+  {
+    ++gnss_out_.count;
+    gnss_out_.t_s = start_time_s_ + (static_cast<double>(epochs_ - 1) * fix_period_s_);
+    switch (fix_.fix_type)
+    {
+      case GpsFixType::kFix3D:
+        gnss_out_.fix_type = 3;
+        break;
+      case GpsFixType::kFix2D:
+        gnss_out_.fix_type = 2;
+        break;
+      case GpsFixType::kNoFix:
+        gnss_out_.fix_type = 1;
+        break;
+    }
+    gnss_out_.lat_deg = fix_.latitude_deg;
+    gnss_out_.lon_deg = fix_.longitude_deg;
+    gnss_out_.alt_m = fix_.altitude_m;
+    gnss_out_.v_ned_m_s = { fix_.vel_north_mps, fix_.vel_east_mps, fix_.vel_down_mps };
+    gnss_out_.h_acc_m = fix_.horizontal_accuracy_m;
+    gnss_out_.v_acc_m = fix_.vertical_accuracy_m;
+    gnss_out_.s_acc_m_s = fix_.speed_accuracy_mps;
   }
 
   void poll_imu()
@@ -513,6 +605,10 @@ private:
         reading.t_s = filter_time(static_cast<double>(sample.timestamp_us) * 1e-6);
         reading.gyro_rad_s = { sample.gyro_x, sample.gyro_y, sample.gyro_z };
         reading.accel_m_s2 = { sample.accel_x, sample.accel_y, sample.accel_z };
+        ++imu_out_.count;
+        imu_out_.t_s = static_cast<double>(sample.timestamp_us) * 1e-6;
+        imu_out_.f_m_s2 = { sample.accel_x, sample.accel_y, sample.accel_z };
+        imu_out_.w_rad_s = { sample.gyro_x, sample.gyro_y, sample.gyro_z };
         filter_->addImu(reading);
         drain_updates();
       }
@@ -532,6 +628,10 @@ private:
       const double sensortime_s = filter_time(static_cast<double>(sample.timestamp_us) * 1e-6);
       const double reference = filter_->time();
       const double t = sensortime_s + (kSensortimeWrap_s * std::round((reference - sensortime_s) / kSensortimeWrap_s));
+      ++baro_out_.count;
+      baro_out_.t_s = start_time_s_ + t;
+      baro_out_.p_pa = sample.pressure_pa;
+      baro_out_.temp_c = sample.temperature_c;
       (void)filter_->addBarometer(t, static_cast<double>(sample.pressure_pa), static_cast<float>(baro_sigma_m_));
       ++counters_.baro_samples;
       drain_updates();
@@ -655,6 +755,36 @@ private:
     int gated = 0;
     std::array<int, 3> unhealthy{};
   } counters_;
+
+  // ---- outputs: the newest decoded samples (PX4 measurement contract) ----
+  int meas_contract_version_ = 1;
+  struct ImuOut
+  {
+    int count = 0;
+    double t_s = 0.0;
+    std::array<double, 3> f_m_s2{};
+    std::array<double, 3> w_rad_s{};
+  } imu_out_;
+  struct BaroOut
+  {
+    int count = 0;
+    double t_s = 0.0;
+    double p_pa = 0.0;
+    double temp_c = 0.0;
+  } baro_out_;
+  struct GnssOut
+  {
+    int count = 0;
+    double t_s = 0.0;
+    int fix_type = 1;  ///< No fix until the receiver says otherwise.
+    double lat_deg = 0.0;
+    double lon_deg = 0.0;
+    double alt_m = 0.0;
+    std::array<double, 3> v_ned_m_s{};
+    double h_acc_m = 0.0;
+    double v_acc_m = 0.0;
+    double s_acc_m_s = 0.0;
+  } gnss_out_;
 
   // ---- the board ----
   double start_time_s_ = 0.0;
