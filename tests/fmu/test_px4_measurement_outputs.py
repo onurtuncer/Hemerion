@@ -122,6 +122,20 @@ class DecodedSamples(unittest.TestCase):
         self.assertNotIn("mag_count", m)
         self.assertIn("baro_count", m)
 
+    def test_calibration_corrects_only_the_filter(self):
+        """The mag_cal_* parameters reach the filter; the published readings stay as decoded."""
+        quiet = {"imu": NO_IMU_ERRORS, "baro": NO_BARO_ERRORS, "gps": NO_GPS_ERRORS, "mag": NO_MAG_ERRORS}
+        parked = dict(truth(0.0), v_north=0.0, v_east=0.0, v_down=0.0)
+        runs = {}
+        for name, hard_iron in (("identity", 0.0), ("shifted", 8.0)):
+            chain = SensorChain(FMUS, parked, gnc={"mag_cal_hard_iron_x_ut": hard_iron}, **quiet)
+            nis = chain.gnc.reader(["nis_mean_mag", "mag_samples"])
+            runs[name] = [chain.step(parked) for _ in range(25)][-1], nis()
+            chain.close()
+        self.assertEqual(runs["identity"][0], runs["shifted"][0])
+        self.assertGreater(runs["identity"][1]["mag_samples"], 0)
+        self.assertNotAlmostEqual(runs["identity"][1]["nis_mean_mag"], runs["shifted"][1]["nis_mean_mag"], places=3)
+
     def test_lost_fix_is_published(self):
         """Above the receiver's 80 km altitude limit there is no fix, but the epochs keep coming and say so."""
         fast = dict(truth(0.0), alt_m=90000.0)
