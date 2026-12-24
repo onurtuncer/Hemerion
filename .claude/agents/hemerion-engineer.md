@@ -71,8 +71,9 @@ Everything a sensor or a target touches:
 
 For anything that will run on the target (`modules/`, `apps/`, `bsp/`):
 
-- float32, fixed-size, no heap after initialisation, no recursion. The cross toolchain compiles
-  with `-fno-exceptions -fno-rtti`, so code that must build for the target cannot use either.
+- float32, fixed-size, no heap after initialisation, no recursion. The navigation filter is the
+  exception: double (`modules/gnc/README.md`). The cross toolchain compiles with
+  `-fno-exceptions -fno-rtti`, so code that must build for the target cannot use either.
 - ETL containers, not the STL's allocating ones.
 - JSF AV-aligned style; clang-format and clang-tidy decide and CI gates on both.
 - Wrap flight-critical regions in `HEMERION_FLIGHT_SAFE_BEGIN` / `HEMERION_FLIGHT_SAFE_END`

@@ -23,7 +23,7 @@
 /// is `kHistory` - 1 IMU intervals; a measurement older than that is refused and counted. A measurement stamped after
 /// the newest IMU sample is held until the IMU reaches it.
 ///
-/// **Cost.** One snapshot is a whole SquareRootFilter (about 1.3 KB), so `kHistory` = 64 is about 86 KB, and a fix
+/// **Cost.** One snapshot is a whole SquareRootFilter (about 2.4 KB), so `kHistory` = 64 is about 170 KB, and a fix
 /// delayed by d seconds costs d / dt_imu extra predictions. Both are fine on the H743 host build; the target build
 /// (step 11) is where they are to be measured.
 ///

@@ -132,11 +132,11 @@ SquareRootFilter::State stateFromGeodetic(const LciFrame& frame, const GeodeticS
 
   SquareRootFilter::State x{};
   for (std::size_t i = 0; i < 9; ++i)
-    x[HEMERION_EKF_STATE_ATTITUDE + i] = static_cast<float>(R_LB[i]);
+    x[HEMERION_EKF_STATE_ATTITUDE + i] = R_LB[i];
   for (std::size_t i = 0; i < 3; ++i)
   {
-    x[HEMERION_EKF_STATE_VELOCITY + i] = static_cast<float>(v[i]);
-    x[HEMERION_EKF_STATE_POSITION + i] = static_cast<float>(p[i]);
+    x[HEMERION_EKF_STATE_VELOCITY + i] = v[i];
+    x[HEMERION_EKF_STATE_POSITION + i] = p[i];
   }
   return x;  // biases zero
 }
@@ -147,11 +147,11 @@ GeodeticState geodeticFromState(const LciFrame& frame, const SquareRootFilter::S
   Vec3 v_L{};
   Vec3 p_L{};
   for (std::size_t i = 0; i < 9; ++i)
-    R_LB[i] = static_cast<double>(x[HEMERION_EKF_STATE_ATTITUDE + i]);
+    R_LB[i] = x[HEMERION_EKF_STATE_ATTITUDE + i];
   for (std::size_t i = 0; i < 3; ++i)
   {
-    v_L[i] = static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + i]);
-    p_L[i] = static_cast<double>(x[HEMERION_EKF_STATE_POSITION + i]);
+    v_L[i] = x[HEMERION_EKF_STATE_VELOCITY + i];
+    p_L[i] = x[HEMERION_EKF_STATE_POSITION + i];
   }
   // LCI -> ECI -> ECEF at t.
   const Mat3 R_WE = rotationEciFromEcef(frame.earthRotationAngle(t_s));
@@ -196,12 +196,12 @@ etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootF
   variance[HEMERION_EKF_BLOCK_BARO_BIAS_OFFSET] = sigma.baroBias_m * sigma.baroBias_m;
 
   // J = I with J[nu, phi] = [v]x and J[rho, phi] = [p]x; P = J diag(variance) J^T.
-  const Vec3 v{ static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 0]),
-                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 1]),
-                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 2]) };
-  const Vec3 p{ static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 0]),
-                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 1]),
-                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 2]) };
+  const Vec3 v{ x[HEMERION_EKF_STATE_VELOCITY + 0],
+                x[HEMERION_EKF_STATE_VELOCITY + 1],
+                x[HEMERION_EKF_STATE_VELOCITY + 2] };
+  const Vec3 p{ x[HEMERION_EKF_STATE_POSITION + 0],
+                x[HEMERION_EKF_STATE_POSITION + 1],
+                x[HEMERION_EKF_STATE_POSITION + 2] };
   etl::array<double, n * n> J{};
   for (std::size_t i = 0; i < n; ++i)
     J[i * n + i] = 1.0;
@@ -244,12 +244,12 @@ etl::array<double, kErrorDim> physicalVariance(const SquareRootFilter::State& x,
     }
 
   // J^-1 = I with J^-1[nu, phi] = -[v]x and J^-1[rho, phi] = -[p]x: dv = nu - [v]x phi, dp = rho - [p]x phi.
-  const Vec3 v{ static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 0]),
-                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 1]),
-                static_cast<double>(x[HEMERION_EKF_STATE_VELOCITY + 2]) };
-  const Vec3 p{ static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 0]),
-                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 1]),
-                static_cast<double>(x[HEMERION_EKF_STATE_POSITION + 2]) };
+  const Vec3 v{ x[HEMERION_EKF_STATE_VELOCITY + 0],
+                x[HEMERION_EKF_STATE_VELOCITY + 1],
+                x[HEMERION_EKF_STATE_VELOCITY + 2] };
+  const Vec3 p{ x[HEMERION_EKF_STATE_POSITION + 0],
+                x[HEMERION_EKF_STATE_POSITION + 1],
+                x[HEMERION_EKF_STATE_POSITION + 2] };
   etl::array<double, n * n> K{};
   for (std::size_t i = 0; i < n; ++i)
     K[i * n + i] = 1.0;

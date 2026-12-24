@@ -2,7 +2,7 @@
 
 > **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
 > (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-07 from
-> Aetherion commit `eb787c2`, the merge of its PR #137, with CppADCodeGen 2.5.0 from vcpkg) plus the hand-written float32 square-root skeleton (`src/sqrt_filter.cpp`). The native
+> Aetherion commit `eb787c2`, the merge of its PR #137, with CppADCodeGen 2.5.0 from vcpkg) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
 > gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
 > values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and
@@ -14,7 +14,7 @@
 
 ## Planned scope
 
-The fixed-size, float32 flight filter that runs on the STM32H743: an invariant (Lie group) EKF whose mathematics is
+The fixed-size, double-precision flight filter that runs on the STM32H743: an invariant (Lie group) EKF whose mathematics is
 **not written here**. Aetherion owns the estimator — state blocks, process and measurement models, the double-precision
 reference filter, its tuning and the code generator — and this module receives, per vehicle configuration, generated
 plain C plus a configuration hash. Hemerion owns everything a sensor or a target touches: the hand-written skeleton
@@ -46,16 +46,19 @@ is skipped, not modelled as a zero. The first configuration, Aetherion's `kNavBa
   on Aetherion's side and is part of the configuration hash, so it cannot be mismatched silently. (Aetherion,
   2026-12-03: RI is better on a rocket ascent and under large heading error, LI in long non-accelerating flight far from
   the origin.)
-* **Covariance form**: square root, `P = S S^T` with S in float32 (decided 2026-12-03; part of the hash as
+* **Covariance form**: square root, `P = S S^T` (decided 2026-12-03; part of the hash as
   `covariance=square-root`). Time update by QR of `[Phi S, Lq]^T`, measurement update by Potter's square-root update on
   whitened scalar rows, chained in error-state space with one retraction at the end. A Joseph-form float32 covariance
   loses positive definiteness for the right-invariant error.
+* **Precision**: state, factor and all products in double (decided 2026-12-24, before that float32). Float32 rounding
+  made the filter overconfident in position and yaw, more so at 250 Hz: see `doc/explanation/gnc_navigation.rst`,
+  "250 Hz and float32". The H743's FPU does double in hardware; an F4 build would do it in software.
 
   *Reference accuracy.* The golden vectors come from Aetherion's square-root filter. Until Aetherion v0.19.1 its
   factorisation of `Qd` dropped small variances (found with a quad-precision recursion, see Aetherion
   `doc/sensor_fusion.rst`, "Square-root covariance"), so long replays (60 s) showed the weakly observable
   accelerometer-bias-z variance about 0.5x the reference. That was the reference, not this skeleton. Against the
-  corrected reference the float32 skeleton deviates by 2 % in covariance over 60 s (limit 25 %). Goldens recorded
+  corrected reference the float32 skeleton of that time deviated by 2 % in covariance over 60 s (limit 25 %). Goldens recorded
   before v0.19.1 are not a valid reference for runs longer than about 1 s.
 
 Indices are never hard-coded: the skeleton is written against the generated block offsets.
@@ -86,7 +89,7 @@ The contract between the two repositories is one test, under `test-native`: run 
 module and require agreement within the stated tolerance, refusing to run at all if the hash in the vectors differs from
 the hash compiled in.
 
-The filter skeleton is hand-written: float32, fixed-size, no heap, ETL only, JSF++ rules; state propagation per IMU
+The filter skeleton is hand-written: double, fixed-size, no heap, ETL only, JSF++ rules; state propagation per IMU
 sample, covariance prediction possibly batched, sequential scalar updates. It will be the first consumer of
 `HEMERION_FLIGHT_SAFE_BEGIN/END`.
 
@@ -106,7 +109,7 @@ sample, covariance prediction possibly batched, sequential scalar updates. It wi
   Earth rotation since t0, `w_e x r` for velocity, the NED covariance rotated into LCI, US1976 pressure altitude.
   `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the right-invariant error coordinates.
 
-One snapshot is a whole `SquareRootFilter` (about 1.3 KB); the host flight computer keeps 640 (2.55 s at 250 Hz). The
+One snapshot is a whole `SquareRootFilter` (about 2.4 KB); the host flight computer keeps 640 (2.55 s at 250 Hz). The
 target's window and its cost are step 11's to measure.
 
 `geodeticFromState` reads an estimate back out as geodetic position, NED velocity and ZYX Euler angles, the exact

@@ -68,11 +68,13 @@ Not built:
   defaults, filter history (640 snapshots), scripts, workflows, READMEs. The
   100 Hz figures below are history and are not comparable with new runs. See
   `doc/explanation/adr/0001-px4-measurement-outputs.rst`.
-- [ ] **Decide the filter's storage precision before accepting the 250 Hz
-      baseline.** In float32, case 11 over 20 seeds has a position ANEES of
-      413 at 250 Hz (14.6 at 100 Hz). With the state and the covariance factor
-      in double it is 2.9 (6 seeds), and yaw is no longer overconfident.
+- [x] **The filter's state and covariance factor are double**, decided by Onur
+      after the 250 Hz runs. In float32, case 11 over 20 seeds had a position
+      ANEES of 413 at 250 Hz and 14.6 at 100 Hz; in double it is 2.70 at both,
+      and yaw is consistent. This closes the case-11 overconfidence of the
+      first batch, and supersedes "S in float32" (2026-12-03).
       `doc/explanation/gnc_navigation.rst`, "250 Hz and float32".
+- [ ] Tilt is conservative at 250 Hz (ANEES 0.95 against 2, below the band).
 - [ ] Record the 50-seed step-10 campaign again at 250 Hz
       (`step10-monte-carlo.yml`). Twenty seeds of case 11 are in
       `doc/explanation/gnc_navigation.rst`.

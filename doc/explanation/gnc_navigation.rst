@@ -20,7 +20,7 @@ filter, the process and measurement models, their tuning and the code
 generator. Hemerion receives generated plain C plus a configuration hash and
 owns everything a sensor or a target touches:
 
-* the float32 square-root skeleton around the generated code;
+* the square-root skeleton around the generated code;
 * the time bases and delayed-measurement handling;
 * the measurement preprocessing;
 * the hosts that run the filter in the co-simulation.
@@ -45,7 +45,7 @@ Where the pieces come from
 ``nav-baro-gnss16``: a right-invariant SE\ :sub:`2`\ (3) error with gyro,
 accelerometer and barometer biases (16 error states), hash
 ``0x9eb76d407a6991d9``. ``SquareRootFilter`` carries the covariance as
-:math:`P = SS^{\mathsf T}` in float32. Its time update uses a QR factorisation
+:math:`P = SS^{\mathsf T}`, in double precision. Its time update uses a QR factorisation
 and its measurement update uses Potter's method. ``gnc.replay_equivalence``
 holds it to Aetherion's golden vectors, and it refuses to run when the hash
 differs.
@@ -87,7 +87,7 @@ inertial space. With :math:`W` the ECI frame,
    p = R_{WL}^{\mathsf T}\,(r_W - r_{W0}).
 
 The frame has no Earth-rate or Coriolis terms in the propagation, and its
-positions stay small enough for float32. The price is that every measurement
+positions stay small. The price is that every measurement
 maps through the Earth rotation angle at its own time,
 :math:`\theta(t) = \theta_0 + \omega_e t`. That makes the time stamp part of
 the measurement: a timing error of 1 ms rotates the mapping by about 0.47 m at
@@ -138,7 +138,7 @@ Delayed measurements: rewind and replay
    has passed its validity time.
 
 The filter keeps one snapshot per IMU sample, ``kHistory`` in all. Each snapshot
-is a whole ``SquareRootFilter`` of about 1.3 KB; the hosts keep 640, which is
+is a whole ``SquareRootFilter`` of about 2.4 KB; the hosts keep 640, which is
 2.55 s at 250 Hz. When a measurement arrives late, the filter:
 
 #. restores the snapshot taken at the IMU sample before the measurement's
@@ -360,7 +360,8 @@ Cases 11 and 12, seeds 1 to 50, 200 s, W20 8 m/s, Aetherion 0.18.2, Linux
      - 3.03 / 2.98 / 0.115
      - no fix / no fix / 91
 
-What the first batch shows:
+What the first batch shows. The filter was in float32 then, which explains the
+two overconfident quantities (:ref:`gnc_rate_250`):
 
 * **Velocity is consistent** on case 11. The GNSS NIS sits on its expected
   values, so the measurement model matches the receiver.
@@ -393,78 +394,85 @@ of step 10.
 250 Hz and float32
 ~~~~~~~~~~~~~~~~~~
 
-The IMU rate rose from 100 Hz to 250 Hz on 2026-12-24 (:ref:`adr_0001`). Case
-11 was flown at both rates: seeds 1 to 20, 200 s, W20 8 m/s, Aetherion 0.21.0,
-Linux. Statistics are over 100 s to 200 s, and the 95 % band is 2.02 to 4.17:
+On 2026-12-24 the IMU rate rose from 100 Hz to 250 Hz (:ref:`adr_0001`), and
+the filter's state and covariance factor moved from float32 to double. The
+second change came from the first: at 250 Hz the float32 filter was far too
+confident.
+
+Case 11, seeds 1 to 20, 200 s, W20 8 m/s, Aetherion 0.21.0, Linux. Statistics
+are over 100 s to 200 s. The 95 % band is 2.02 to 4.17 for three axes, 1.22 to
+2.97 for tilt and 0.48 to 1.71 for yaw:
 
 .. list-table::
    :header-rows: 1
-   :widths: 46 27 27
+   :widths: 32 17 17 17 17
 
    * - Quantity
-     - 100 Hz
-     - 250 Hz
-   * - ANEES position (expected 3)
+     - float32, 100 Hz
+     - float32, 250 Hz
+     - double, 100 Hz
+     - double, 250 Hz
+   * - ANEES position (3)
      - 14.6
      - 413
-   * - ANEES velocity (expected 3)
+     - 2.70
+     - 2.70
+   * - ANEES velocity (3)
      - 3.07
      - 3.74
-   * - ANEES attitude (expected 3)
-     - 12.9
-     - 156
-   * - Position error rms, mean over seeds
+     - 2.91
+     - 2.81
+   * - ANEES tilt (2)
+     - 2.75
+     - 21.2
+     - 1.49
+     - 0.95
+   * - ANEES yaw (1)
+     - 10.2
+     - 135
+     - 0.92
+     - 1.20
+   * - NIS, GNSS position (3)
+     - 3.04
+     - 4.16
+     - 3.01
+     - 3.01
+   * - Position error rms
      - 0.40 m
      - 1.91 m
-   * - Yaw error rms, mean over seeds
+     - 0.20 m
+     - 0.20 m
+   * - Yaw error rms
      - 2.5°
      - 5.1°
+     - 1.5°
+     - 1.6°
 
-The filter is worse at the higher rate because of rounding.
-``SquareRootFilter`` stores its state and its covariance factor in float32. The
-same seeds, 1 to 6, with those stored and computed in double (band
-1.37 to 5.26 for three axes, 0.20 to 2.41 for yaw):
-
-.. list-table::
-   :header-rows: 1
-   :widths: 28 18 18 18 18
-
-   * - ANEES
-     - 100 Hz, float32
-     - 250 Hz, float32
-     - 250 Hz, state in double
-     - 250 Hz, state and factor in double
-   * - Position (3)
-     - 11.8
-     - 259
-     - 2.60
-     - 2.88
-   * - Velocity (3)
-     - 2.89
-     - 4.06
-     - 2.89
-     - 2.74
-   * - Attitude (3)
-     - 4.59
-     - 301
-     - 16.8
-     - 1.61
-   * - Yaw (1)
-     - 1.93
-     - 292
-     - 13.6
-     - 0.48
+Two roundings did the damage. On seeds 1 to 6 at 250 Hz, the state alone in
+double gives a position ANEES of 2.6 but still 13.6 for yaw. The factor in
+double as well gives 0.5 for yaw.
 
 * **State.** The position grows to about 35 km in the launch-centred frame,
   where neighbouring float32 values are 3.9 mm apart. At nearly constant
   velocity each step rounds in nearly the same way, so the error adds up as a
   drift. More steps per second make it larger.
-* **Covariance factor.** Its rounding makes the yaw sigma shrink without
-  information. That is the overconfident yaw of the first batch.
+* **Covariance factor.** Its rounding made the yaw sigma shrink without
+  information.
 
-So the overconfidence of the first batch is, on this evidence, a precision
-defect and not a modelling one. The batch was not flown again at 100 Hz in
-double. How to store the state and the factor on the target is open.
+What the numbers show:
+
+* The overconfident position and yaw of the first batch were rounding, not
+  modelling. In double they are gone at 100 Hz too.
+* The two rates now perform the same. In double, 250 Hz costs accuracy
+  nothing and gains none on this nearly straight flight.
+* Tilt at 250 Hz is conservative: its ANEES lies below the band. The cause has
+  not been studied.
+* The barometer NIS is still 0.11 against 1.
+
+Double costs memory: a snapshot is 2.4 KB instead of 1.3 KB. The STM32H743 has
+a double-precision FPU, and the generated code was double already. The time
+per step on the target has not been measured. ``gnc.replay_equivalence`` and
+``gnc.conversions`` now have tolerances that a float32 filter fails.
 
 .. _gnc_px4_comparison:
 
@@ -477,7 +485,8 @@ PX4 v1.18.0, which flies the F-16 with them. Two independent filters then work
 on one sample stream.
 
 Three seeds on 2026-12-24, at 250 Hz, with 1.8 m/s Dryden turbulence. Errors
-are RMS against the plant, from 10 s after PX4 armed to 200 s:
+are RMS against the plant, from 10 s after PX4 armed to 200 s. Hemerion's filter
+was in float32 in these three runs:
 
 .. list-table::
    :header-rows: 1
@@ -515,6 +524,9 @@ are RMS against the plant, from 10 s after PX4 armed to 200 s:
      - 0.07 / 0.14
      - 0.03 / 0.08
      - 0.03 / 0.35
+
+With the filter in double, a repeat of seed 1 gave 0.11 m along and 0.05 m
+across track for Hemerion's filter, and 0.21 m and 1.03 m for PX4.
 
 This does not rank the filters:
 

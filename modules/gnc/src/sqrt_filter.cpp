@@ -131,32 +131,32 @@ bool factorPsd(const double* Ain, std::size_t m, double* F)
   return true;
 }
 
-/// In-place Householder triangularisation of the rows x n matrix A (row-major, float): upper n x n triangle R.
-void householderQr(float* A, std::size_t rows)
+/// In-place Householder triangularisation of the rows x n matrix A (row-major, double): upper n x n triangle R.
+void householderQr(double* A, std::size_t rows)
 {
   for (std::size_t k = 0; k < n; ++k)
   {
-    float norm2 = 0.0F;
+    double norm2 = 0.0;
     for (std::size_t i = k; i < rows; ++i)
       norm2 += A[i * n + k] * A[i * n + k];
-    if (!(norm2 > 0.0F))
+    if (!(norm2 > 0.0))
       continue;
-    const float alpha = A[k * n + k] > 0.0F ? -std::sqrt(norm2) : std::sqrt(norm2);
-    etl::array<float, 2 * n> v{};
+    const double alpha = A[k * n + k] > 0.0 ? -std::sqrt(norm2) : std::sqrt(norm2);
+    etl::array<double, 2 * n> v{};
     for (std::size_t i = k; i < rows; ++i)
       v[i] = A[i * n + k];
     v[k] -= alpha;
-    float vnorm2 = 0.0F;
+    double vnorm2 = 0.0;
     for (std::size_t i = k; i < rows; ++i)
       vnorm2 += v[i] * v[i];
-    if (!(vnorm2 > 0.0F))
+    if (!(vnorm2 > 0.0))
       continue;
     for (std::size_t j = k; j < n; ++j)
     {
-      float dot = 0.0F;
+      double dot = 0.0;
       for (std::size_t i = k; i < rows; ++i)
         dot += v[i] * A[i * n + j];
-      const float scale = 2.0F * dot / vnorm2;
+      const double scale = 2.0 * dot / vnorm2;
       for (std::size_t i = k; i < rows; ++i)
         A[i * n + j] -= scale * v[i];
     }
@@ -190,7 +190,7 @@ bool SquareRootFilter::initialise(const double* frame, const double* qcDiag, con
   if (!factorPsd(P.data(), n, F.data()))
     return false;
   for (std::size_t i = 0; i < n * n; ++i)
-    S_[i] = static_cast<float>(F[i]);
+    S_[i] = F[i];
   x_ = x0;
   return true;
 }
@@ -199,7 +199,7 @@ bool SquareRootFilter::predict(const float* gyro, const float* accel, float dt)
 {
   etl::array<double, HEMERION_EKF_TRANSITION_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
-    in[HEMERION_EKF_TRANSITION_IN_STATE + i] = static_cast<double>(x_[i]);
+    in[HEMERION_EKF_TRANSITION_IN_STATE + i] = x_[i];
   for (std::size_t i = 0; i < 3; ++i)
   {
     in[HEMERION_EKF_TRANSITION_IN_GYRO + i] = static_cast<double>(gyro[i]);
@@ -226,27 +226,27 @@ bool SquareRootFilter::predict(const float* gyro, const float* accel, float dt)
     return false;
 
   // Pre-array [Phi S, Lq]^T, 2n x n, then QR: S+ = R^T.
-  etl::array<float, 2 * n * n> A{};
+  etl::array<double, 2 * n * n> A{};
   for (std::size_t c = 0; c < n; ++c)
   {
     for (std::size_t r = 0; r < n; ++r)
     {
-      float s = 0.0F;
+      double s = 0.0;
       for (std::size_t k = 0; k < n; ++k)
-        s += static_cast<float>(tr[HEMERION_EKF_TRANSITION_OUT_PHI + r * n + k]) * S_[k * n + c];
-      A[c * n + r] = s;                                        // (Phi S)^T(c, r)
-      A[(n + c) * n + r] = static_cast<float>(Lq[r * n + c]);  // Lq^T(c, r)
+        s += tr[HEMERION_EKF_TRANSITION_OUT_PHI + r * n + k] * S_[k * n + c];
+      A[c * n + r] = s;                    // (Phi S)^T(c, r)
+      A[(n + c) * n + r] = Lq[r * n + c];  // Lq^T(c, r)
     }
   }
   householderQr(A.data(), 2 * n);
   for (std::size_t i = 0; i < n; ++i)
     for (std::size_t j = 0; j < n; ++j)
-      S_[i * n + j] = 0.0F;
+      S_[i * n + j] = 0.0;
   for (std::size_t i = 0; i < n; ++i)
     for (std::size_t j = i; j < n; ++j)
       S_[j * n + i] = A[i * n + j];  // S+ = R^T
   for (std::size_t i = 0; i < kStateDim; ++i)
-    x_[i] = static_cast<float>(nx[i]);
+    x_[i] = nx[i];
   return true;
 }
 
@@ -283,43 +283,43 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
     }
   }
 
-  etl::array<float, n * n> S{};
+  etl::array<double, n * n> S{};
   for (std::size_t i = 0; i < n * n; ++i)
     S[i] = S_[i];
-  etl::array<float, n> delta{};
-  float nis = 0.0F;
+  etl::array<double, n> delta{};
+  double nis = 0.0;
   for (std::size_t r = 0; r < m; ++r)
   {
-    etl::array<float, n> h{};
-    float hd = 0.0F;
+    etl::array<double, n> h{};
+    double hd = 0.0;
     for (std::size_t j = 0; j < n; ++j)
     {
-      h[j] = static_cast<float>(W[r * n + j]);
+      h[j] = W[r * n + j];
       hd += h[j] * delta[j];
     }
-    const float zr = static_cast<float>(w[r]) - hd;  // innovation after the rows already applied
-    etl::array<float, n> f{};
-    float alpha = 1.0F;
+    const double zr = w[r] - hd;  // innovation after the rows already applied
+    etl::array<double, n> f{};
+    double alpha = 1.0;
     for (std::size_t j = 0; j < n; ++j)
     {
-      float s = 0.0F;
+      double s = 0.0;
       for (std::size_t k = 0; k < n; ++k)
         s += S[k * n + j] * h[k];
       f[j] = s;
       alpha += s * s;
     }
-    if (!(alpha > 0.0F) || !std::isfinite(alpha))
+    if (!(alpha > 0.0) || !std::isfinite(alpha))
       return out;
-    etl::array<float, n> g{};
+    etl::array<double, n> g{};
     for (std::size_t i = 0; i < n; ++i)
     {
-      float s = 0.0F;
+      double s = 0.0;
       for (std::size_t k = 0; k < n; ++k)
         s += S[i * n + k] * f[k];
       g[i] = s;
     }
     nis += zr * zr / alpha;
-    const float gamma = 1.0F / (alpha + std::sqrt(alpha));
+    const double gamma = 1.0 / (alpha + std::sqrt(alpha));
     for (std::size_t i = 0; i < n; ++i)
     {
       delta[i] += g[i] / alpha * zr;
@@ -336,7 +336,7 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
   {
     out.rejected = false;
     out.gated = true;
-    out.nis = nis;
+    out.nis = static_cast<float>(nis);
     ++counters.consecutiveGated;
     ++counters.totalGated;
     return out;
@@ -344,21 +344,21 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
 
   etl::array<double, HEMERION_EKF_RETRACT_N_IN> rin{};
   for (std::size_t i = 0; i < kStateDim; ++i)
-    rin[HEMERION_EKF_RETRACT_IN_STATE + i] = static_cast<double>(x_[i]);
+    rin[HEMERION_EKF_RETRACT_IN_STATE + i] = x_[i];
   for (std::size_t i = 0; i < n; ++i)
-    rin[HEMERION_EKF_RETRACT_IN_DELTA + i] = static_cast<double>(delta[i]);
+    rin[HEMERION_EKF_RETRACT_IN_DELTA + i] = delta[i];
   etl::array<double, HEMERION_EKF_RETRACT_N_OUT> rout{};
   hemerion_ekf_retract(rin.data(), rout.data());
   if (!allFinite(rout.data(), kStateDim) || !std::isfinite(nis))
     return out;
 
   for (std::size_t i = 0; i < kStateDim; ++i)
-    x_[i] = static_cast<float>(rout[i]);
+    x_[i] = rout[i];
   for (std::size_t i = 0; i < n * n; ++i)
     S_[i] = S[i];
   out.applied = true;
   out.rejected = false;
-  out.nis = nis;
+  out.nis = static_cast<float>(nis);
   counters.consecutiveGated = 0;
   return out;
 }
@@ -367,7 +367,7 @@ UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* m
 {
   etl::array<double, HEMERION_EKF_GNSS_POSITION_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
-    in[HEMERION_EKF_GNSS_POSITION_IN_STATE + i] = static_cast<double>(x_[i]);
+    in[HEMERION_EKF_GNSS_POSITION_IN_STATE + i] = x_[i];
   for (std::size_t i = 0; i < 3; ++i)
     in[HEMERION_EKF_GNSS_POSITION_IN_Y + i] = static_cast<double>(y[i]);
   for (std::size_t i = 0; i < 9; ++i)
@@ -386,7 +386,7 @@ UpdateResult SquareRootFilter::updateGnssVelocity(const float* y, const float* m
 {
   etl::array<double, HEMERION_EKF_GNSS_VELOCITY_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
-    in[HEMERION_EKF_GNSS_VELOCITY_IN_STATE + i] = static_cast<double>(x_[i]);
+    in[HEMERION_EKF_GNSS_VELOCITY_IN_STATE + i] = x_[i];
   for (std::size_t i = 0; i < 3; ++i)
     in[HEMERION_EKF_GNSS_VELOCITY_IN_Y + i] = static_cast<double>(y[i]);
   for (std::size_t i = 0; i < 9; ++i)
@@ -405,7 +405,7 @@ UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m, float g
 {
   etl::array<double, HEMERION_EKF_BAROMETER_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
-    in[HEMERION_EKF_BAROMETER_IN_STATE + i] = static_cast<double>(x_[i]);
+    in[HEMERION_EKF_BAROMETER_IN_STATE + i] = x_[i];
   in[HEMERION_EKF_BAROMETER_IN_Y] = static_cast<double>(y_m);
   in[HEMERION_EKF_BAROMETER_IN_MEAS_SIGMA] = static_cast<double>(sigma_m);
   for (std::size_t i = 0; i < kFrameDim; ++i)
@@ -428,7 +428,7 @@ void SquareRootFilter::covarianceUpper(double* out) const
     {
       double s = 0.0;
       for (std::size_t c = 0; c < n; ++c)
-        s += static_cast<double>(S_[i * n + c]) * static_cast<double>(S_[j * n + c]);
+        s += S_[i * n + c] * S_[j * n + c];
       out[k] = s;
     }
 }

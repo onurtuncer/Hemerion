@@ -42,7 +42,7 @@
 
   % ---- hemerion_gnc ----------------------------------------------------------
   \node[gen, text width=38mm, right=42mm of cg] (ekf) {\texttt{hemerion\_ekf.c}\\{\scriptsize generated, hash \texttt{0x9eb7\ldots}}};
-  \node[own, text width=38mm, below=of ekf] (sqrt) {\texttt{SquareRootFilter}\\{\scriptsize float32, $P = SS^{\mathsf T}$, QR + Potter}};
+  \node[own, text width=38mm, below=of ekf] (sqrt) {\texttt{SquareRootFilter}\\{\scriptsize double, $P = SS^{\mathsf T}$, QR + Potter}};
   \node[own, text width=38mm, below=of sqrt] (nav) {\texttt{NavigationFilter}\\{\scriptsize real-time feed, rewind \& replay}};
   \node[own, text width=30mm, right=8mm of sqrt] (pre) {Preprocessing\\{\scriptsize\texttt{geodesy.h}, \texttt{lci\_frame.h}}};
   \draw[flow] (ekf) -- (sqrt);
