@@ -31,7 +31,7 @@ communication points, so a part rate above 1/step adds samples, not information.
 | Task | Priority | Period/trigger | Stack |
 |---|---|---|---|
 | `ImuDrvTask` | 7 | 4 ms (250 Hz, data-ready ISR-fed) | 1024 w |
-| `EkfTask` | 7 | 250 Hz, one propagation per IMU sample | 2048 w |
+| `EkfTask` | 7 | 250 Hz, one propagation per IMU sample | 7168 w (the filter uses 21 KB, see `apps/gnc_timing`) |
 | `GncControlTask` | 6 | 100 Hz | 2048 w |
 | `PwmOutputTask` | 6 | 400 Hz | 512 w |
 | `GpsDrvTask` | 5 | 10 Hz (UART idle-line) | 1024 w |

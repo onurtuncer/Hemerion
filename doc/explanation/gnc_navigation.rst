@@ -470,9 +470,76 @@ What the numbers show:
 * The barometer NIS is still 0.11 against 1.
 
 Double costs memory: a snapshot is 2.4 KB instead of 1.3 KB. The STM32H743 has
-a double-precision FPU, and the generated code was double already. The time
-per step on the target has not been measured. ``gnc.replay_equivalence`` and
+a double-precision FPU, and the generated code was double already. See
+:ref:`gnc_target_timing` for the time per step. ``gnc.replay_equivalence`` and
 ``gnc.conversions`` now have tolerances that a float32 filter fails.
+
+.. _gnc_target_timing:
+
+Time on the target
+------------------
+
+At 250 Hz the estimator has 4 ms per IMU sample, which is 1.92 million cycles
+of the 480 MHz STM32H743. ``apps/gnc_timing`` runs the filter there. No board
+was at hand on 2026-12-24, so the figures below are instructions counted by
+Renode 1.16.1. The cycles are an estimate from the instruction mix, with
+assumed costs for the double-precision instructions and for memory. They are
+not a measurement:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Step
+     - Instructions
+     - Estimated time
+     - Fits in 4 ms
+   * - IMU only
+     - 0.13 million
+     - 0.3 to 0.7 ms
+     - Yes
+   * - With a barometer conversion
+     - 0.14 million
+     - 0.3 to 0.8 ms
+     - Yes
+   * - With a GNSS fix, on time
+     - 0.33 million
+     - 0.7 to 1.8 ms
+     - Yes
+   * - With a GNSS fix 40 ms late
+     - 1.65 million
+     - 3.4 to 9 ms
+     - Unlikely
+   * - With a GNSS fix 100 ms late
+     - 3.6 million
+     - 7 to 20 ms
+     - No
+   * - With a GNSS fix 200 ms late
+     - 7.0 million
+     - 14 to 40 ms
+     - No
+
+* **Prediction is not the problem.** It uses about a tenth to a fifth of the
+  step.
+* **Rewinding is.** A late fix re-runs every interval since its validity time in
+  one step: 25 predictions for 100 ms. Receivers are always late, so this
+  happens at every fix.
+* **On average there is time.** At 10 Hz and 100 ms latency the filter needs
+  about 7 million instructions per 100 ms, or 15 % to 40 % of the core. Only the
+  peak does not fit.
+
+Until this change the filter replayed twice for each fix, once for the position
+and once for the velocity. It now replays once for both, with a bit-identical
+estimate, which halved the peak.
+
+How to bound the peak is open. The replay can be spread over several steps on a
+second copy of the filter, while the current estimate keeps propagating. Four
+extra predictions per step stay below 4 ms by the same estimate, and catch up with a 100 ms fix in
+about 9 steps. After that the estimate is the in-order one.
+
+The filter uses 21 KB of stack. ``EkfTask`` was planned with 8 KB.
+
+:ref:`howto_measure_filter_timing` says how to repeat this, on a board too.
 
 .. _gnc_px4_comparison:
 

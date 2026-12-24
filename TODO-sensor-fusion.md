@@ -733,6 +733,15 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 
 - [ ] `apps/gnc_flight` with the estimator task; `renode-h743` for WCET and
       stack, and behaviour under scheduling jitter.
+- [x] Time and stack of the filter by instruction count (2026-12-24,
+      `apps/gnc_timing`, `scripts/run_gnc_timing.py`, Renode 1.16.1). An IMU
+      step is 0.13 million instructions, an on-time fix 0.33 million, a fix
+      100 ms late 3.6 million, against 1.92 million cycles per step. Stack
+      21 KB. A fix now costs one rewind, not two.
+- [ ] The same on a NUCLEO-H743ZI2, in cycles.
+- [ ] **Bound the replay of a late fix**: it does not fit in one 4 ms step.
+      Proposed: spread it over steps on a second filter
+      (`doc/explanation/gnc_navigation.rst`, "Time on the target").
 - [ ] Innovation gating and sensor health, through `modules/fault`.
       **In progress (branch `gnc/step11-innovation-gating`).** Built: the gate
       in `SquareRootFilter::update` (a measurement whose whole-measurement NIS

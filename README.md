@@ -113,6 +113,7 @@ hemerion/
 │   ├── led_blink/          # built -- the gating SWIL example
 │   ├── baro_logger/        # built -- first consumer of the BMP390 I2C driver
 │   ├── mag_logger/         # built -- same, for the MMC5983MA
+│   ├── gnc_timing/         # built -- time and stack of the navigation filter on the H743
 │   ├── can_actuator_link/  # host-only -- minimal modules/comms consumer; returns
 │   │                       #   early under CMAKE_CROSSCOMPILING (stubs TX via <print>)
 │   └── gnc_flight/         # planned -- README only; modules/gnc is empty

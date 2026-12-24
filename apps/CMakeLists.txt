@@ -14,7 +14,8 @@ foreach(
   datalink
   led_blink
   baro_logger
-  mag_logger)
+  mag_logger
+  gnc_timing)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_hemerion_app}/CMakeLists.txt")
     add_subdirectory(${_hemerion_app})
   endif()

@@ -33,6 +33,8 @@ way it is, see :ref:`explanation`.
      - Build and run the closed-loop autopilot check-cases (13.1 to 13.4).
    * - :doc:`run_navigation_filter`
      - Run the navigation filter in the loop, singly or as a Monte Carlo batch.
+   * - :doc:`measure_filter_timing`
+     - Measure the navigation filter's time and stack on the STM32H743.
    * - :doc:`fly_f16_with_px4`
      - Fly the F-16 with PX4 on Hemerion's sensors and compare the two
        navigation filters.
@@ -46,4 +48,5 @@ way it is, see :ref:`explanation`.
    run_f16_trim_cosim
    run_f16_autopilot_cosim
    run_navigation_filter
+   measure_filter_timing
    fly_f16_with_px4

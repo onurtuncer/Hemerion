@@ -206,20 +206,33 @@ public:
     pruneMeasurements();
   }
 
-  /// A GNSS fix valid at t: its position, then (when it carries one) its velocity.
+  /// A GNSS fix valid at t: its position, then (when it carries one) its velocity. A late fix costs one rewind for
+  /// both, with the same result as one for each.
   FusionStatus addGnss(double t_s, const GnssReading& fix)
   {
+    std::size_t start = 0;
     const FusionStatus position =
-        add(t_s, MeasurementKind::kGnssPosition, gnssPositionMeasurement(frame_, fix, t_s), 0.0F, 0.0F);
-    if (!fix.hasVelocity || (position != FusionStatus::kApplied && position != FusionStatus::kPending))
+        insert(t_s, MeasurementKind::kGnssPosition, gnssPositionMeasurement(frame_, fix, t_s), 0.0F, 0.0F, start);
+    if (position != FusionStatus::kApplied && position != FusionStatus::kPending)
       return position;
-    return add(t_s, MeasurementKind::kGnssVelocity, gnssVelocityMeasurement(frame_, fix, t_s), 0.0F, 0.0F);
+    FusionStatus status = position;
+    if (fix.hasVelocity)
+      status =
+          insert(t_s, MeasurementKind::kGnssVelocity, gnssVelocityMeasurement(frame_, fix, t_s), 0.0F, 0.0F, start);
+    if (position == FusionStatus::kApplied)
+      replayFrom(start);
+    return status;
   }
 
   /// A barometer conversion valid at t: static pressure, and the pressure-altitude sigma to give the filter.
   FusionStatus addBarometer(double t_s, double pressure_pa, float sigma_m)
   {
-    return add(t_s, MeasurementKind::kBarometer, {}, static_cast<float>(pressureAltitude_m(pressure_pa)), sigma_m);
+    std::size_t start = 0;
+    const FusionStatus status = insert(
+        t_s, MeasurementKind::kBarometer, {}, static_cast<float>(pressureAltitude_m(pressure_pa)), sigma_m, start);
+    if (status == FusionStatus::kApplied)
+      replayFrom(start);
+    return status;
   }
 
   /// The current estimate: the filter after the newest IMU sample.
@@ -255,7 +268,14 @@ private:
     std::uint32_t replayedIntervals = 0;
   };
 
-  FusionStatus add(double t_s, MeasurementKind kind, const LciMeasurement& lci, float baroAltitude_m, float baroSigma_m)
+  /// Buffer a measurement. kApplied: it is late, and the caller must replayFrom(start), the newest snapshot strictly
+  /// earlier than t. Measurements of one time may be buffered together and replayed once.
+  FusionStatus insert(double t_s,
+                      MeasurementKind kind,
+                      const LciMeasurement& lci,
+                      float baroAltitude_m,
+                      float baroSigma_m,
+                      std::size_t& start)
   {
     if (nodes_.empty())
       return FusionStatus::kNotStarted;
@@ -284,11 +304,7 @@ private:
     while (!pending && j > 0 && !(nodes_[j].t_s < t_s))
       --j;
     if (!pending)
-    {
       m.replayedIntervals = static_cast<std::uint32_t>(nodes_.size() - 1 - j);
-      ++counters_.rewinds;
-      counters_.replayedIntervals += m.replayedIntervals;
-    }
 
     // Sorted by time, ties in arrival order.
     auto it = measurements_.begin();
@@ -297,14 +313,21 @@ private:
     measurements_.insert(it, m);
     if (pending)
       return FusionStatus::kPending;
+    start = j;
+    return FusionStatus::kApplied;
+  }
 
-    SquareRootFilter f = nodes_[j].filter;
-    for (std::size_t k = j + 1; k < nodes_.size(); ++k)
+  /// Restore snapshot `start` and re-run every interval after it, with the measurements now buffered.
+  void replayFrom(std::size_t start)
+  {
+    ++counters_.rewinds;
+    counters_.replayedIntervals += static_cast<std::uint32_t>(nodes_.size() - 1 - start);
+    SquareRootFilter f = nodes_[start].filter;
+    for (std::size_t k = start + 1; k < nodes_.size(); ++k)
     {
       runInterval(f, nodes_[k - 1], nodes_[k]);
       nodes_[k].filter = f;
     }
-    return FusionStatus::kApplied;
   }
 
   /// Propagate f over (a.t, b.t] with the readings held at the average of the two bounding samples (b's alone when a

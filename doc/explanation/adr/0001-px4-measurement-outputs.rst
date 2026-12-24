@@ -306,8 +306,13 @@ Checked on 2026-12-24, on Linux with GCC 14:
   far more so at 250 Hz. In double, position, velocity and yaw are consistent
   at both rates. See :ref:`gnc_rate_250`.
 
-Not checked: the Allan deviation of the published stream, the load on the
-target, and Windows.
+* On the target, by instruction count: prediction and an on-time fix fit in the
+  4 ms period. A GNSS fix that is 40 ms late or more does not, because of the
+  replay (:ref:`gnc_target_timing`). The rate stands; the replay has to be
+  bounded before the firmware uses it.
+
+Not checked: the Allan deviation of the published stream, cycles on a real
+board, and Windows.
 
 Related documents
 -----------------
