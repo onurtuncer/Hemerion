@@ -60,7 +60,7 @@ Decision
 
 **Publish the decoded samples from** ``hemerion_gnc_fmu``. It implements the
 measurement port contract, version 1, defined by Aetherion ADR-0008 and its
-FMU reference page. Hemerion follows that definition and does not keep a
+reference page ``px4_measurement_contract``. Hemerion follows that definition and does not keep a
 second one.
 
 .. graphviz::
@@ -137,10 +137,11 @@ The GNC FMU gains the MMC5983MA driver through a non-blocking bring-up that
 advances one state per step. The channel is published for PX4. It does not
 enter Hemerion's filter: the decision of 2026-10-08 stands.
 
-The bridge must supply the magnetic field as truth. Hemerion's
-``WorldMagneticModel`` has what is needed, but the bridge is MIT. Whether that
-code is relicensed and moved to Aetherion is the copyright holder's decision
-and is open in Aetherion ADR-0008.
+The bridge supplies the magnetic field as truth. It takes it from the World
+Magnetic Model in Aetherion, which was ported from Hemerion's
+``WorldMagneticModel``. The copyright holder agreed on 2026-12-24 to release
+that code under MIT for Aetherion. Hemerion's own copy keeps its license,
+because the firmware needs the model on the target.
 
 Airspeed sensor
 ~~~~~~~~~~~~~~~
