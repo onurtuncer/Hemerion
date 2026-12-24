@@ -44,12 +44,9 @@ function(
   # importer (FMPy) refuses and a lenient one (Ecos) reads. Parse each with a strict parser.
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
-    add_test(
-      NAME "fmu.${modelIdentifier}.description"
-      COMMAND
-        "${Python3_EXECUTABLE}" -c
-        "import sys, zipfile, xml.etree.ElementTree as e; e.fromstring(zipfile.ZipFile(sys.argv[1]).read('modelDescription.xml'))"
-        "${archivePath}")
+    set(_parse "import sys, zipfile, xml.etree.ElementTree as e")
+    string(APPEND _parse "\ne.fromstring(zipfile.ZipFile(sys.argv[1]).read('modelDescription.xml'))")
+    add_test(NAME "fmu.${modelIdentifier}.description" COMMAND "${Python3_EXECUTABLE}" -c "${_parse}" "${archivePath}")
     set_tests_properties("fmu.${modelIdentifier}.description" PROPERTIES LABELS "fmu")
   endif()
 endfunction()
