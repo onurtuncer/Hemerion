@@ -247,9 +247,11 @@ Implementation sequence
 1. The contract pin and its checks. Done with this record.
 2. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
    and integration gate, with Aetherion's golden vectors.
-3. IMU, barometer and GNSS outputs, once the contract is merged in Aetherion.
+3. IMU, barometer and GNSS outputs. Done.
 4. Three-way run with the F-16 in trim: feasibility step of Aetherion
-   ADR-0008.
+   ADR-0008. Done for three seeds with a script
+   (:ref:`howto_fly_f16_with_px4`); the World Magnetic Model field is not
+   connected yet.
 5. Non-blocking magnetometer bring-up and channel.
 6. Airspeed part, driver, FMU and channel.
 7. Scheduled three-way campaign with seeds.
@@ -278,9 +280,23 @@ Acceptance and enforcement
 * The scheduled three-way job stores the logs, both commits and the PX4
   version, and reports PX4 and Hemerion errors against truth for every seed.
 
-Evidence: none yet; this ADR is proposed. The facts above come from reading
-``modules/gnc/fmu/fmu_main.cpp``, the sensor FMUs and
-``TODO-sensor-fusion.md``. Nothing has been run against PX4.
+Evidence
+--------
+
+Checked on 2026-12-24, on Linux with GCC 14:
+
+* With every error term at zero, each of 50 000 consecutive IMU samples (200 s
+  at 250 Hz) equals the truth of its step within half a register count. The
+  count rises by one per step, and no GNSS epoch or barometer conversion is
+  lost.
+* One 60 s run at 100 Hz gives the same estimate, bit for bit, with and
+  without the new outputs.
+* Two runs with one seed give identical samples.
+* PX4 v1.18.0 flew the F-16 on these samples for three seeds. See
+  :ref:`gnc_px4_comparison`.
+
+Not checked: the Allan deviation of the published stream, the load on the
+target, and Windows.
 
 Related documents
 -----------------

@@ -387,6 +387,65 @@ What the first batch shows:
 Judging these, and tuning against them (Aetherion's step 7), is the next item
 of step 10.
 
+.. _gnc_px4_comparison:
+
+The same samples in PX4
+-----------------------
+
+``hemerion_gnc_fmu`` also publishes the samples its drivers decode
+(:ref:`gnc_fmu_measurements`). ``examples/f16_px4`` sends them to unmodified
+PX4 v1.18.0, which flies the F-16 with them. Two independent filters then work
+on one sample stream.
+
+Three seeds on 2026-12-24, at 250 Hz, with 1.8 m/s Dryden turbulence. Errors
+are RMS against the plant, from 10 s after PX4 armed to 200 s:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 31 23 23 23
+
+   * - Hemerion / PX4 EKF2
+     - Seed 1
+     - Seed 2
+     - Seed 3
+   * - Position along track [m]
+     - 0.29 / 0.21
+     - 0.51 / 0.17
+     - 0.64 / 0.12
+   * - Position across track [m]
+     - 0.40 / 1.04
+     - 0.61 / 1.02
+     - 0.66 / 1.14
+   * - Height [m]
+     - 0.09 / 0.15
+     - 0.14 / 0.16
+     - 0.12 / 0.23
+   * - Velocity north [m/s]
+     - 0.013 / 0.042
+     - 0.012 / 0.035
+     - 0.014 / 0.040
+   * - Yaw [deg]
+     - 0.14 / 0.42
+     - 0.10 / 0.24
+     - 0.23 / 0.88
+   * - Pitch [deg]
+     - 0.03 / 0.24
+     - 0.02 / 0.30
+     - 0.05 / 0.10
+   * - Roll [deg]
+     - 0.07 / 0.14
+     - 0.03 / 0.08
+     - 0.03 / 0.35
+
+This does not rank the filters:
+
+* ``NavigationFilter`` starts from the true state. PX4 aligns itself.
+* PX4 also has a magnetometer and an airspeed sensor, both ideal, because
+  Hemerion does not decode those yet.
+* PX4 runs on default tuning. Its across-track error is a nearly constant
+  offset of 1.0 m to 1.1 m in all three seeds. The cause is not known.
+* Three seeds of nearly straight flight say nothing about manoeuvres.
+
 Limits
 ------
 

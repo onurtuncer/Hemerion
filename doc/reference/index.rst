@@ -26,6 +26,8 @@ states what is there and gives no advice; for how to use it see the
        modules, BSP hardware abstraction layer and simulation transports.
    * - :doc:`sensor_interfaces`
      - The sensor wire protocol, and the API pages behind each sensor.
+   * - :doc:`gnc_fmu_measurements`
+     - The decoded sensor samples that the GNC FMU publishes.
    * - :doc:`/generated/metrixpp_report`
      - Cyclomatic complexity of the sources, regenerated on every build.
 
@@ -35,4 +37,5 @@ states what is there and gives no advice; for how to use it see the
 
    api/index
    sensor_interfaces
+   gnc_fmu_measurements
    /generated/metrixpp_report
