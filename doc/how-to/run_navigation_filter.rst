@@ -32,6 +32,19 @@ To see the filter as the target runs it, with a real receiver's delay, add
 ``--gps-latency 0.1 --gnc-replay 4``. A late fix is then re-run over several
 steps (:ref:`gnc_target_timing`).
 
+Fly hard turns
+--------------
+
+The check-cases manoeuvre gently. For reversing 4 g turns, through the same
+sensor FMUs but without a plant:
+
+.. code-block:: bash
+
+   python scripts/fly_hard_turns.py --fmus build/fmu-native/fmus/fmi2 --seeds 1-10
+
+It compares no latency, a late fix replayed at once, and a spread replay.
+``--scale-errors`` adds IMU scale and misalignment errors.
+
 Run a Monte Carlo batch
 -----------------------
 

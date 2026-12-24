@@ -586,8 +586,54 @@ seeds of case 11 with 100 ms latency this changes nothing that matters:
      - 2.82
      - 2.82
 
-These flights are nearly straight. In a hard manoeuvre the delay could show
-more, which has not been tried.
+Manoeuvres change little. Velocity error in m/s during the manoeuvre, rms and
+largest, means over the seeds, with 100 ms latency:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Flight
+     - No latency
+     - Replay at once
+     - Budget 4
+   * - 13.1, altitude step, 3.4 g peak
+     - 0.029 / 0.114
+     - 0.030 / 0.117
+     - 0.030 / 0.120
+   * - 13.2, airspeed step
+     - 0.027 / 0.063
+     - 0.028 / 0.067
+     - 0.029 / 0.065
+   * - 13.3, course step, 37° bank
+     - 0.025 / 0.079
+     - 0.026 / 0.091
+     - 0.027 / 0.094
+   * - 13.4, side-step, 37° bank
+     - 0.024 / 0.067
+     - 0.025 / 0.080
+     - 0.025 / 0.083
+   * - Reversing 4 g turns
+     - 0.035 / 0.126
+     - 0.037 / 0.154
+     - 0.038 / 0.166
+   * - The same, with IMU scale errors
+     - 0.149 / 0.300
+     - 0.159 / 0.323
+     - 0.162 / 0.331
+
+Position differs by at most 4 mm rms between the three. The four check-cases
+used seeds 1 to 5 in calm air, the turns seeds 1 to 10
+(``scripts/fly_hard_turns.py``, a kinematic trajectory without a plant). With
+200 ms latency in the turns the largest velocity error is 0.20 m/s at once and
+0.25 m/s spread.
+
+* The delay costs little because the IMU carries the estimate between fixes. A
+  late fix only corrects a slowly growing error.
+* IMU scale (0.2 %) and misalignment (1 mrad) errors cost far more than the
+  delay. The filter does not model them.
+* The autopilot flies on the plant's true state here, not on the estimate. What
+  the delay does to a closed loop has not been tried.
 
 The budget is off by default, so the co-simulation is unchanged. Turn it on
 with ``--gnc-replay 4`` in the hosts, or ``replay_intervals_per_step`` of the
