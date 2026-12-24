@@ -745,7 +745,7 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       million at 100 ms. Bit-identical once caught up.
 - [x] The spread replay in manoeuvres (2026-12-24): cases 13.1 to 13.4 and
       reversing 4 g turns (`scripts/fly_hard_turns.py`), 100 ms latency. At most
-      4 mm rms in position and 0.003 m/s rms in velocity against replay at once.
+      2 mm rms in position and 0.003 m/s rms in velocity against replay at once.
 - [ ] Fly the autopilot on the estimate, with latency, instead of on the truth.
 - [ ] IMU scale and misalignment errors are not in the filter. In the 4 g turns
       0.2 % and 1 mrad raise the velocity error from 0.035 to 0.149 m/s rms.

@@ -622,7 +622,7 @@ largest, means over the seeds, with 100 ms latency:
      - 0.159 / 0.323
      - 0.162 / 0.331
 
-Position differs by at most 4 mm rms between the three. The four check-cases
+Spreading adds at most 2 mm rms to the position error of a replay at once. The four check-cases
 used seeds 1 to 5 in calm air, the turns seeds 1 to 10
 (``scripts/fly_hard_turns.py``, a kinematic trajectory without a plant). With
 200 ms latency in the turns the largest velocity error is 0.20 m/s at once and
