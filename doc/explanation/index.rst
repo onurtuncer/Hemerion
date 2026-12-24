@@ -55,6 +55,15 @@ steps see the :ref:`how-to` guides, and for exact declarations see
    * - :doc:`swil_windows_vs_linux`
      - Why the Windows SWIL flow is split in two and the Linux one is not.
 
+**Decisions**
+
+.. list-table::
+   :widths: 35 65
+
+   * - :doc:`adr/index`
+     - Architecture decision records: what was decided, why, and what evidence
+       would show that it works.
+
 .. toctree::
    :hidden:
    :maxdepth: 1
@@ -67,3 +76,4 @@ steps see the :ref:`how-to` guides, and for exact declarations see
    bsp_freertos_wiring
    swil_harness
    swil_windows_vs_linux
+   adr/index
