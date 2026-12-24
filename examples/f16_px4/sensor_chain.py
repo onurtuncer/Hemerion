@@ -132,15 +132,19 @@ class SensorChain:
         self.models.append(Fmu(path, parameters))
         return self.models[-1]
 
-    def step(self, truth):
-        """Advances every model by one step with `truth` held over it, and returns the newest decoded samples."""
+    def step(self, truth, truth_at_start=None):
+        """Advances every model by one step and returns the newest decoded samples.
+
+        The IMU and the barometer stamp their samples within the step and get `truth`. A GNSS epoch is valid at the
+        start of the step it is sent in, so the receiver gets `truth_at_start` if the caller has it.
+        """
         t = self.steps * self.step_s
         self.imu.set({name: truth[key] for name, key in TRUTH_TO_IMU.items()})
         self.imu.slave.doStep(t, self.step_s)
         self.baro.set({name: truth[key] for name, key in TRUTH_TO_BARO.items()})
         self.baro.slave.doStep(t, self.step_s)
         if self.steps % self.gnss_steps == 0:  # the GPS FMU sends one NAV-PVT per step of its own
-            self.gps.set({name: truth[key] for name, key in TRUTH_TO_GPS.items()})
+            self.gps.set({name: (truth_at_start or truth)[key] for name, key in TRUTH_TO_GPS.items()})
             self.gps.slave.doStep(t, self.step_s * self.gnss_steps)
         self.gnc.slave.doStep(t, self.step_s)
         self.steps += 1
