@@ -25,6 +25,10 @@ jobs:
       - name: Check the generated WMM coefficients match vendor/wmm/WMM.COF
         run: python3 tools/generate_wmm_coefficients.py --check
 
+      # ADR-0001: the copy of Aetherion's measurement contract must be the pinned one.
+      - name: Check the Aetherion interface lock
+        run: python3 scripts/check_aetherion_interfaces.py
+
       - name: Configure
         run: cmake --preset=test-native
         env:

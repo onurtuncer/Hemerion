@@ -130,6 +130,45 @@ The change is made in one switch per repository, not gradually, so results
 at the two rates are never mixed. Logs and figures recorded at 100 Hz keep
 their label as history and are not compared with new ones.
 
+Version lock
+~~~~~~~~~~~~
+
+A Hemerion build and an Aetherion build work together only if they mean the
+same thing by the same port. Three layers make sure of that:
+
+* **Source.** ``cmake/aetherion_interfaces.cmake`` pins the contract version,
+  the SHA-256 of its definition and the first Aetherion release that ships it.
+  ``interfaces/`` holds a verbatim copy. A unit test and CI check them.
+* **Build.** A target that uses the bridge calls
+  ``hemerion_require_px4_measurement_contract()``, which refuses an Aetherion
+  installation whose contract is missing or differs by one byte.
+* **Run.** The GNC FMU publishes ``meas_contract_version``, and the bridge
+  refuses a version it does not implement.
+
+The plant pin in ``cmake/aetherion_plant_version.cmake`` stays separate. It
+says which Aetherion build the baseline figures come from; the contract pin
+says what the ports mean. A compatible fix in Aetherion moves neither.
+
+Combinations tested together:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 20 20 20 20
+
+   * - Hemerion
+     - Contract
+     - Aetherion
+     - PX4
+     - Status
+   * - next minor release
+     - 1
+     - 0.22.0 or later
+     - v1.18.0
+     - Planned, not tested
+
+A row is marked tested only by the scheduled three-way run, which names both
+commits.
+
 Magnetometer
 ~~~~~~~~~~~~
 
@@ -205,14 +244,15 @@ Consequences:
 Implementation sequence
 -----------------------
 
-1. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
+1. The contract pin and its checks. Done with this record.
+2. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
    and integration gate, with Aetherion's golden vectors.
-2. IMU, barometer and GNSS outputs, once the contract is merged in Aetherion.
-3. Three-way run with the F-16 in trim: feasibility step of Aetherion
+3. IMU, barometer and GNSS outputs, once the contract is merged in Aetherion.
+4. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008.
-4. Non-blocking magnetometer bring-up and channel.
-5. Airspeed part, driver, FMU and channel.
-6. Scheduled three-way campaign with seeds.
+5. Non-blocking magnetometer bring-up and channel.
+6. Airspeed part, driver, FMU and channel.
+7. Scheduled three-way campaign with seeds.
 
 Acceptance and enforcement
 --------------------------

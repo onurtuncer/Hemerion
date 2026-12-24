@@ -28,3 +28,6 @@
 *.pdf binary
 *.fmu binary
 *.zip binary
+
+# Checked byte for byte against a SHA-256 (cmake/aetherion_interfaces.cmake).
+interfaces/*.json text eol=lf
