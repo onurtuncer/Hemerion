@@ -750,10 +750,9 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       in `f16_autopilot_cosim`. A fix 100 ms late does not disturb the loop. The
       estimate has to be blended in, or its steps saturate the ailerons.
       `doc/explanation/gnc_navigation.rst`, "Flying on the estimate".
-- [ ] **Decide the control rate.** The plan says 100 Hz for `GncControlTask`. The
-      F-16 autopilot oscillates there, even on the truth: it stands 11 ms from
-      state to surface, and a 100 Hz loop takes 15 ms or more. At 250 Hz, through
-      sensors and filter, it takes 10 ms.
+- [x] `GncControlTask` runs at 250 Hz, decided by Onur (2026-12-24), before that
+      100 Hz. The F-16 autopilot tolerates 11 ms from state to surface; a 100 Hz
+      loop takes 15 ms or more, a 250 Hz one through sensors and filter 10 ms.
 - [ ] **Check-cases 13.x flown at the old 0.01 s step** had the ailerons at their
       stops for about 70 % of the run and still passed. Their logs excite the
       filter differently from a clean flight. Fly again what is kept from them.

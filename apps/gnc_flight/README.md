@@ -25,16 +25,16 @@ Priorities follow `apps/README.md`'s band scheme
 The sensor and estimator rows follow the rates decided for the filter (`modules/gnc/README.md`, step 4 of
 `TODO-sensor-fusion.md`): a 250 Hz IMU driving one strapdown step per sample, and 10 Hz GNSS. They replace the 4 kHz /
 500 Hz / 18 Hz of the early notes, which no co-simulation could verify -- the FMUs zero-order-hold the plant between
-communication points, so a part rate above 1/step adds samples, not information. The control rate stays at
-100 Hz, the loop `examples/f16_autopilot_ecos` was first flown at; it is not part of the IMU rate decision. **This rate has to be decided again:** that
-autopilot oscillates at 100 Hz, even on the true state (`doc/explanation/gnc_navigation.rst`, "Flying on the
-estimate").
+communication points, so a part rate above 1/step adds samples, not information. The control rate is
+250 Hz too (decided 2026-12-24, before that 100 Hz): the F-16 autopilot of `examples/f16_autopilot_ecos` tolerates 11 ms
+from state to surface, and oscillates at 100 Hz even on the true state (`doc/explanation/gnc_navigation.rst`, "Flying on
+the estimate"). `GncControlTask` runs once per estimate, right after `EkfTask`.
 
 | Task | Priority | Period/trigger | Stack |
 |---|---|---|---|
 | `ImuDrvTask` | 7 | 4 ms (250 Hz, data-ready ISR-fed) | 1024 w |
 | `EkfTask` | 7 | 250 Hz, one propagation per IMU sample, and up to 4 replayed (`setReplayBudget(4)`) | 7168 w (the filter uses 21 KB, see `apps/gnc_timing`) |
-| `GncControlTask` | 6 | 100 Hz | 2048 w |
+| `GncControlTask` | 6 | 250 Hz, after each estimate | 2048 w |
 | `PwmOutputTask` | 6 | 400 Hz | 512 w |
 | `GpsDrvTask` | 5 | 10 Hz (UART idle-line) | 1024 w |
 | `CanBusTask` | 5 | event-driven | 1024 w |
