@@ -80,10 +80,12 @@ An Ecos co-simulation cannot reproduce zero delay. Ecos is a Jacobi master:
 every instance steps, *then* connections transfer, so the plant flies
 [t, t+h] on surfaces the autopilot computed from the state at t−h — one
 communication step late, whatever the stepping order. What the host can
-choose is h. A one-step delay at h costs about the loop phase of zero-delay
-ZOH at 2h, so h = 0.01 s would put the co-simulation at the standalone's own
-recommended cadence. The 0.004 s used here is **inside it**, and is the one
-step of every example that runs the filter (:ref:`adr_0001`). The control law itself is stateless — a pure LQR gain
+choose is h. The delay this loop tolerates was measured: 11 ms from state
+to surface, half a step of hold included. h = 0.004 s takes 6 ms. h = 0.01 s,
+used until 2026-12-24, takes 15 ms: the ailerons then oscillate from stop to
+stop for about 70 % of the run, although every trajectory bound is still met.
+0.004 s is also the one step of every example that runs the filter
+(:ref:`adr_0001`). :ref:`gnc_closed_loop` has the autopilot on the estimate. The control law itself is stateless — a pure LQR gain
 evaluation, no integrators — so cadence and delay are the *only* differences
 between the two drivers of the same DML. The measured responses below land
 on the published solutions.
@@ -141,7 +143,7 @@ the references' 287.92–287.98.
 Measured responses
 ------------------
 
-Unpaced, default configuration:
+Unpaced, default configuration, at the 0.01 s step used until 2026-12-24:
 
 .. list-table::
    :header-rows: 1

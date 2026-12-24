@@ -38,11 +38,10 @@
 /// zero delay: it is a Jacobi master -- every instance steps, *then*
 /// connections transfer -- so the plant flies [t, t+h] on surfaces computed
 /// from its state at t-h, one communication step late, and no stepping order
-/// changes that. What the host can choose is h. A one-step delay at h costs
-/// about the loop phase of zero-delay ZOH at 2h, so h = 0.01 s would put this
-/// co-simulation at the standalone's own recommended cadence, and the 0.004 s
-/// used here, the one step of every example that runs the filter (ADR-0001),
-/// is inside it. The control
+/// changes that. What the host can choose is h. The loop tolerates 11 ms
+/// from state to surface, half a step of hold included (measured): 0.004 s
+/// takes 6 ms, while 0.01 s takes 15 ms and has the ailerons oscillating from
+/// stop to stop. The control
 /// law itself is stateless (DAVEMLControlModel::evaluate() is const -- pure
 /// LQR gains, no integrators), so cadence and delay are the *only*
 /// differences between the two drivers of the same DML.
@@ -97,6 +96,7 @@
 
 #include "environment.hpp"
 #include "gnc_fmu_host.hpp"
+#include "nav_feedback.hpp"
 #include "pacing.hpp"
 #include "log_contract.hpp"
 
@@ -270,7 +270,10 @@ struct Options
   // How long after closing an epoch the receiver delivers its solution. 0 is
   // the instantaneous receiver this example had before; see --gps-latency.
   double gps_latency_s = 0.0;
-  int gnc_replay = 0;  ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
+  /// Where the autopilot's fb.* comes from; anything but the plant needs --gnc.
+  hemerion::examples::Feedback feedback = hemerion::examples::Feedback::kTruth;
+  double feedback_blend_s = 1.0;  ///< time constant of the blending in nav_feedback.hpp; 0: the raw estimate
+  int gnc_replay = 0;             ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
   int seed = 0;
   // Overrides the derived GPS seed, because this page's GPS figures were
   // published against particular values of it.
@@ -402,6 +405,11 @@ void print_usage()
                "  --imu-range  IMU full scale in deg/s: 250, 500 or 2000 (default 2000, the launch-vehicle\n"
                "              part). Pass the same value to f16_flight_computer -- sensitivity is not\n"
                "              on the wire, so both ends must be configured alike\n"
+               "  --feedback  what the autopilot flies on: truth (default, the plant), nav (with --gnc: the\n"
+               "              estimate and the gyro, with ideal air data) or nav-inertial (the same, with air\n"
+               "              data from the estimated velocity, for still air only)\n"
+               "  --feedback-blend  with nav feedback: time constant [s] with which the estimate's corrections\n"
+               "              reach the autopilot (default 1; 0 = in one step, which saturates the ailerons)\n"
                "  --gnc-replay  with --gnc: re-run a late fix over several steps, at most this many IMU\n"
                "              intervals per sample, as on the target (default 0 = at once; 2 or more)\n"
                "  --gps-latency  receiver processing latency [s] (default 0). A real receiver\n"
@@ -451,7 +459,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 33> kValueOptions = { {
+constexpr std::array<ValueOption, 35> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -507,6 +515,15 @@ constexpr std::array<ValueOption, 33> kValueOptions = { {
         }
       } },
     { "--gps-seed", [](Options& o, const char* v) { o.gps_seed = std::stoi(v); } },
+    { "--feedback", [](Options& o, const char* v) { o.feedback = hemerion::examples::feedback_from(v); } },
+    { "--feedback-blend",
+      [](Options& o, const char* v) {
+        o.feedback_blend_s = std::stod(v);
+        if (!(o.feedback_blend_s >= 0.0))
+        {
+          throw std::invalid_argument("--feedback-blend must be 0 or more");
+        }
+      } },
     { "--gnc-replay",
       [](Options& o, const char* v) {
         o.gnc_replay = std::stoi(v);
@@ -644,6 +661,11 @@ bool parse_args(int argc, char** argv, Options& options)
       return false;
     }
   }
+  if (options.feedback != hemerion::examples::Feedback::kTruth && !options.gnc)
+  {
+    std::cerr << "--feedback nav and nav-inertial need --gnc\n";
+    return false;
+  }
   return true;
 }
 
@@ -708,6 +730,8 @@ void write_run_config(const std::filesystem::path& csv_path,
   }
   // Written in full so a figure can be checked against the model that made it.
   const GpsErrorModel& receiver = options.gps_correlated_errors ? kCorrelatedReceiver : kWhiteReceiver;
+  out << "feedback=" << hemerion::examples::feedback_name(options.feedback) << "\n";
+  out << "feedback_blend_s=" << options.feedback_blend_s << "\n";
   out << "check_case=" << options.check_case << "\n"
       << "alt_cmd_ft=" << ap_case.alt_cmd_ft << "\n"
       << "alt_step_time_s=" << ap_case.alt_step_time_s << "\n"
@@ -905,17 +929,8 @@ int main(int argc, char** argv)
     ss.make_connection<double>("f16::out.T_K", "mag::temperature_c", kelvin2celsius);
 
     // ---- the loop: plant state -> autopilot feedback, 1:1 by name ----
-    ss.make_connection<double>("f16::out.alt_m", "ap::fb.alt_m");
-    ss.make_connection<double>("f16::out.vt_m_s", "ap::fb.vt_m_s");
-    ss.make_connection<double>("f16::out.rho_kg_m3", "ap::fb.rho_kg_m3");
-    ss.make_connection<double>("f16::out.alpha_deg", "ap::fb.alpha_deg");
-    ss.make_connection<double>("f16::out.beta_deg", "ap::fb.beta_deg");
-    ss.make_connection<double>("f16::out.roll_rad", "ap::fb.roll_rad");
-    ss.make_connection<double>("f16::out.pitch_rad", "ap::fb.pitch_rad");
-    ss.make_connection<double>("f16::out.yaw_rad", "ap::fb.yaw_rad");
-    ss.make_connection<double>("f16::out.p_rad_s", "ap::fb.p_rad_s");
-    ss.make_connection<double>("f16::out.q_rad_s", "ap::fb.q_rad_s");
-    ss.make_connection<double>("f16::out.r_rad_s", "ap::fb.r_rad_s");
+    // Or, with --feedback, the GNC FMU's estimate in its place: nav_feedback.hpp.
+    hemerion::examples::connect_plant_feedback(ss, options.feedback);
 
     // ---- the loop closed: autopilot surfaces -> plant controls ----
     ss.make_connection<double>("ap::ctrl.el_deg", "f16::ctrl.el_deg");
@@ -1071,12 +1086,19 @@ int main(int argc, char** argv)
 
     // Lateral deviation from the original courseline, +right, in feet --
     // the standalone's flat-earth formula verbatim.
-    const auto lateral_deviation_ft = [&]() {
-      const double dp_north_m = (latitude->get_value() * kPi / 180.0 - lat0_rad) * kLatDevEarthRadiusM;
-      const double dp_east_m =
-          (longitude->get_value() * kPi / 180.0 - lon0_rad) * kLatDevEarthRadiusM * std::cos(lat0_rad);
+    const auto deviation_at_ft = [&](double lat_deg, double lon_deg) {
+      const double dp_north_m = (lat_deg * kPi / 180.0 - lat0_rad) * kLatDevEarthRadiusM;
+      const double dp_east_m = (lon_deg * kPi / 180.0 - lon0_rad) * kLatDevEarthRadiusM * std::cos(lat0_rad);
       return (-dp_north_m * std::sin(course_psi_rad) + dp_east_m * std::cos(course_psi_rad)) * kFtPerM;
     };
+
+    const auto lateral_deviation_ft = [&]() { return deviation_at_ft(latitude->get_value(), longitude->get_value()); };
+
+    std::optional<hemerion::examples::NavFeedback> nav_feedback;
+    if (options.feedback != hemerion::examples::Feedback::kTruth)
+    {
+      nav_feedback.emplace(*sim, options.feedback, options.step_s, options.feedback_blend_s);
+    }
 
     // The command schedule. Written after every step (and once before the
     // first), so the autopilot's step starting at time t sees the commands
@@ -1091,7 +1113,11 @@ int main(int argc, char** argv)
       double lat_offset_ft = 0.0;
       if (ap_case.lat_step_ft != 0.0)
       {
-        lat_offset_ft = lateral_deviation_ft() - (t >= ap_case.lat_step_time_s ? ap_case.lat_step_ft : 0.0);
+        // Feedback too: with --feedback nav the aircraft only knows where it thinks it is.
+        const double deviation_ft = nav_feedback && nav_feedback->ready() ?
+                                        deviation_at_ft(nav_feedback->latitude_deg(), nav_feedback->longitude_deg()) :
+                                        lateral_deviation_ft();
+        lat_offset_ft = deviation_ft - (t >= ap_case.lat_step_time_s ? ap_case.lat_step_ft : 0.0);
       }
       cmd_lat->set_value(lat_offset_ft);
     };
@@ -1136,6 +1162,12 @@ int main(int argc, char** argv)
                                               "ap::cmd.keasCmd_kt",
                                               "ap::cmd.baseChiCmd_deg",
                                               "ap::cmd.latOffset_ft",
+                                              // What the autopilot flew on: the plant's outputs one step late, or the
+                                              // estimate (--feedback).
+                                              "ap::fb.alt_m",
+                                              "ap::fb.roll_rad",
+                                              "ap::fb.pitch_rad",
+                                              "ap::fb.yaw_rad",
                                               // What the sensor FMUs were actually given, as in
                                               // the trim example.
                                               "imu::f_x_mps2",
@@ -1158,7 +1190,8 @@ int main(int argc, char** argv)
               << "[cosim] mag:    " << options.mag_fmu.string() << "\n"
               << "[cosim] check-case " << options.check_case << ": " << ap_case.summary << "\n"
               << "[cosim] loop: " << options.step_s << " s base step (" << 1.0 / options.step_s
-              << " Hz closed loop, one-step transport delay); GPS every " << options.gps_period_s << " s, "
+              << " Hz closed loop, one-step transport delay); feedback "
+              << hemerion::examples::feedback_name(options.feedback) << "; GPS every " << options.gps_period_s << " s, "
               << options.imu_rate_hz << " Hz IMU; BMP390 and MMC5983MA at the rates the flight computer programs\n"
               << "[cosim] plant: trimmed at " << std::fixed << std::setprecision(6) << options.lat0_deg << " deg N / "
               << options.lon0_deg << " deg E, " << std::defaultfloat << options.alt0_ft << " ft, " << options.vt0_fps
@@ -1221,6 +1254,16 @@ int main(int argc, char** argv)
 
       write_mag_field();
       write_commands(sim->time());
+      if (nav_feedback)
+      {
+        nav_feedback->write();
+        if (!nav_feedback->ready() && sim->time() > 1.0)
+        {
+          // The aircraft would fly on, on frozen feedback, and the run would look finished.
+          throw std::runtime_error("--feedback: no IMU sample reached the GNC FMU in the first second. Buses left over "
+                                   "from a killed run do this: remove /dev/shm/hemerion_* on Linux");
+        }
+      }
 
       truth_log.write_row(sim->iterations(), sim->time());
       if (nav_log)

@@ -746,7 +746,18 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 - [x] The spread replay in manoeuvres (2026-12-24): cases 13.1 to 13.4 and
       reversing 4 g turns (`scripts/fly_hard_turns.py`), 100 ms latency. At most
       2 mm rms in position and 0.003 m/s rms in velocity against replay at once.
-- [ ] Fly the autopilot on the estimate, with latency, instead of on the truth.
+- [x] The autopilot on the estimate, with latency (2026-12-24): `--feedback nav`
+      in `f16_autopilot_cosim`. A fix 100 ms late does not disturb the loop. The
+      estimate has to be blended in, or its steps saturate the ailerons.
+      `doc/explanation/gnc_navigation.rst`, "Flying on the estimate".
+- [ ] **Decide the control rate.** The plan says 100 Hz for `GncControlTask`. The
+      F-16 autopilot oscillates there, even on the truth: it stands 11 ms from
+      state to surface, and a 100 Hz loop takes 15 ms or more. At 250 Hz, through
+      sensors and filter, it takes 10 ms.
+- [ ] **Check-cases 13.x flown at the old 0.01 s step** had the ailerons at their
+      stops for about 70 % of the run and still passed. Their logs excite the
+      filter differently from a clean flight. Fly again what is kept from them.
+- [ ] Yaw from the magnetometer: heading is the weak point of the closed loop.
 - [ ] IMU scale and misalignment errors are not in the filter. In the 4 g turns
       0.2 % and 1 mrad raise the velocity error from 0.035 to 0.149 m/s rms.
 - [ ] Innovation gating and sensor health, through `modules/fault`.

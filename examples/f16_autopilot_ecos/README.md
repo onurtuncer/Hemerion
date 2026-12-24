@@ -41,9 +41,10 @@ transport delay — at a recommended 0.02 s; their headers warn that dt = 0.1 di
 
 An Ecos co-simulation cannot reproduce zero delay: it is a Jacobi master — every instance steps, *then*
 connections transfer — so the plant flies [t, t+h] on surfaces the autopilot computed from the state at
-t−h, one communication step late, whatever the stepping order. What the host can choose is h. A one-step
-delay at h costs about the loop phase of zero-delay ZOH at 2h, so h = 0.01 s would put this co-simulation at
-the standalone's own recommended cadence. The 0.004 s used here is **inside it**, and is the one step of every
+t−h, one communication step late, whatever the stepping order. What the host can choose is h. The delay
+this loop tolerates was measured: 11 ms from state to surface, half a step of hold included. h = 0.004 s takes
+6 ms. h = 0.01 s, used until 2026-12-24, takes 15 ms: the ailerons then oscillate from stop to stop for about
+70 % of the run, although every trajectory bound below is still met. 0.004 s is also the one step of every
 example that runs the filter (ADR-0001). The control law itself is stateless (a pure LQR gain evaluation,
 no integrators), so cadence and delay are the *only* differences between the two drivers of the same DML —
 and the measured responses below land on the published solutions.
@@ -101,9 +102,29 @@ time starts once the flight computer has brought the bus parts up, so either pro
 | 13.3 | course 60° | **60.04°** at cut-off (55.1° five seconds into the turn, 59.9° by t = 30 s), altitude held to 10 013.5 ft — and 240 s of integrated ground track lands **1.5 ft** from `sim_05`'s lateral deviation (32 071.6 vs 32 070.1 ft) | participants end 59.92–60.01° |
 | 13.4 | 2000 ft right | **1981.5 ft at t = 60 s**, **2000.1 ft at cut-off**, course back to 45.07°, altitude held | participants read 1934–1992 ft at t = 60 s |
 
+The figures are from the 0.01 s step used until 2026-12-24.
+
+## Flying on the estimate
+
+By default the autopilot flies on the plant's true state. With the GNC FMU it can fly on the filter instead:
+
+```
+./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3 --gnc --feedback nav --gps-latency 0.1 --gnc-replay 4
+```
+
+| Option | Meaning |
+|---|---|
+| `--feedback truth` | the plant (default) |
+| `--feedback nav` | estimate and gyro, with ideal air data |
+| `--feedback nav-inertial` | the same, with air data from the estimated velocity; right in still air only |
+| `--feedback-blend <s>` | time constant with which the filter's corrections reach the autopilot (default 1); 0 passes them on in one step and saturates the ailerons |
+
+Results and what follows from them: `doc/explanation/gnc_navigation.rst`, "Flying on the estimate".
+
 ## Verifying
 
-`verify_trajectory.py` makes two kinds of check — the NESC-reference envelope (as in the trim example), and
+`verify_trajectory.py` makes three kinds of check: the time the ailerons spend at their stops (at most 3 %), the
+NESC-reference envelope (as in the trim example), and
 **the commanded response**, which the envelope alone cannot carry: the participants' altitude spread plus a
 sensible floor is wider than 13.1's 100 ft step, so a run that never climbed could still sit inside the
 envelope. Each case asserts its own response with bounds taken from what the participants themselves achieve

@@ -632,8 +632,8 @@ used seeds 1 to 5 in calm air, the turns seeds 1 to 10
   late fix only corrects a slowly growing error.
 * IMU scale (0.2 %) and misalignment (1 mrad) errors cost far more than the
   delay. The filter does not model them.
-* The autopilot flies on the plant's true state here, not on the estimate. What
-  the delay does to a closed loop has not been tried.
+* The autopilot flies on the plant's true state here. :ref:`gnc_closed_loop`
+  has the runs on the estimate.
 
 The budget is off by default, so the co-simulation is unchanged. Turn it on
 with ``--gnc-replay 4`` in the hosts, or ``replay_intervals_per_step`` of the
@@ -642,6 +642,101 @@ GNC FMU.
 The filter uses 21 KB of stack. ``EkfTask`` was planned with 8 KB.
 
 :ref:`howto_measure_filter_timing` says how to repeat this, on a board too.
+
+.. _gnc_closed_loop:
+
+Flying on the estimate
+----------------------
+
+``f16_autopilot_cosim --gnc --feedback nav`` closes the loop on the filter: the
+autopilot gets the estimated altitude and attitude, the gyro less its estimated
+bias, and a lateral offset from the estimated position. Air data stay ideal,
+because Hemerion decodes no air-data sensor. ``--feedback nav-inertial`` takes
+them from the estimated velocity instead, which is right in still air only.
+
+**The loop has little time to spare.** On perfect truth, this autopilot is
+stable with 11 ms between a state and the surfaces that answer it, and
+oscillates from stop to stop at 10 Hz to 13 Hz with 12.5 ms. That time is the
+transport delay plus half a step for the hold:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 52 22 26
+
+   * - Loop
+     - Delay
+     - Result
+   * - Plant to autopilot, 4 ms step
+     - 6 ms
+     - Stable
+   * - Through sensors and filter, 4 ms step
+     - 10 ms
+     - Stable, lightly damped
+   * - Plant to autopilot, 10 ms step
+     - 15 ms
+     - Oscillates
+
+So a control task at 100 Hz cannot fly this autopilot, not even on the truth.
+The plant has no actuator dynamics; real actuators would take more of the
+margin.
+
+**The estimate must not step.** Each GNSS update corrects the yaw by up to
+0.2°. The autopilot asks for 10° of bank per degree of track error, so each
+correction drives the ailerons to their stops, and with this little damping they
+ring until the next one. The host therefore carries attitude and altitude
+forward with the gyro and lets the filter's corrections in with a time constant
+of 1 s (``--feedback-blend``). This adds no lag. PX4's output predictor does the
+same.
+
+Results in calm air, cases 13.1 to 13.4, seeds 1 to 3 (raw: 1 and 2), against
+the same flight on the truth:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Feedback
+     - Aileron rate, rms
+     - Time at the stops
+     - Largest altitude difference
+   * - Truth
+     - 0 to 94 °/s
+     - 0 to 0.7 %
+     - –
+   * - Estimate, not blended
+     - 660 to 1230 °/s
+     - 4 to 19 %
+     - 1.6 m
+   * - Estimate, blended, no latency
+     - 235 to 260 °/s
+     - 0 to 0.8 %
+     - 2.5 m
+   * - The same, fix 100 ms late, at once
+     - 236 to 259 °/s
+     - 0 to 0.8 %
+     - 2.5 m
+   * - The same, fix 100 ms late, budget 4
+     - 236 to 258 °/s
+     - 0 to 0.8 %
+     - 2.5 m
+
+* **A late fix does not disturb the loop**, replayed at once or spread. The IMU
+  closes the fast loop; the fix only moves the slow one.
+* **Heading is the weak point.** The yaw estimate is off by one to three degrees
+  while the flight is straight, and the aircraft flies that error. In 3 of the
+  36 blended flights, one seed of 13.1 in each latency setting, the final
+  heading is outside its 1° tolerance. With ``nav-inertial`` it is 3 of 12. A
+  magnetometer in the filter would observe yaw directly.
+* **Turbulence** (W20 8 m/s, 13.1 and 13.3) drives the ailerons to the stops for
+  12 % to 13 % of the time even on the truth, and for 28 % to 30 % on the
+  estimate with ideal air data. The autopilot takes sideslip as part of the
+  track angle, so a gust becomes a bank command. With ``nav-inertial``, which
+  does not see gusts, it is 0 % to 1.3 %.
+* The elevator moves at about 300 °/s rms on any estimate, from the gyro noise.
+  A real installation needs a filter on the rates, and that costs delay too.
+
+Not covered: an estimate that starts wrong (it starts from the true state here),
+actuator dynamics, and lost fixes.
 
 .. _gnc_px4_comparison:
 

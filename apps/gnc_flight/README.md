@@ -26,7 +26,9 @@ The sensor and estimator rows follow the rates decided for the filter (`modules/
 `TODO-sensor-fusion.md`): a 250 Hz IMU driving one strapdown step per sample, and 10 Hz GNSS. They replace the 4 kHz /
 500 Hz / 18 Hz of the early notes, which no co-simulation could verify -- the FMUs zero-order-hold the plant between
 communication points, so a part rate above 1/step adds samples, not information. The control rate stays at
-100 Hz, the loop `examples/f16_autopilot_ecos` was first flown at; it is not part of the IMU rate decision.
+100 Hz, the loop `examples/f16_autopilot_ecos` was first flown at; it is not part of the IMU rate decision. **This rate has to be decided again:** that
+autopilot oscillates at 100 Hz, even on the true state (`doc/explanation/gnc_navigation.rst`, "Flying on the
+estimate").
 
 | Task | Priority | Period/trigger | Stack |
 |---|---|---|---|
