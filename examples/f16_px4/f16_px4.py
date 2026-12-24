@@ -10,9 +10,8 @@
         --hemerion-fmus build/fmu-native/fmus/fmi2 --px4 ../PX4-Autopilot/build/px4_sitl_default \\
         --turbulence 1.8 --seed 1 --out px4-run
 
-PX4 gets the IMU, barometer and GNSS samples that Hemerion's drivers decoded, the same ones its NavigationFilter
-gets. The magnetometer and the airspeed sensor are the Aetherion probe's ideal ones: Hemerion does not decode those
-yet. The flight itself, and its pass criteria, are the probe's (tools/px4_bridge/probe/px4_probe.py).
+PX4 gets the IMU, barometer, GNSS and magnetometer samples that Hemerion's drivers decoded, the same ones its
+NavigationFilter gets. The airspeed sensor is the Aetherion probe's ideal one: Hemerion has none yet. The flight itself, and its pass criteria, are the probe's (tools/px4_bridge/probe/px4_probe.py).
 
 Writes to --out: truth.csv, measured.csv, hemerion.csv (Hemerion's estimate), px4.ulg and, from compare_filters.py,
 comparison.txt. Needs `pip install fmpy pymavlink numpy pyulog`.
@@ -35,30 +34,34 @@ TRUTH = ["t_s", "armed", "lat_deg", "lon_deg", "alt_m", "yaw_rad", "pitch_rad", 
          "v_down_m_s"]
 ESTIMATE = ["nav_time_s", "lat_deg", "lon_deg", "alt_m", "yaw_rad", "pitch_rad", "roll_rad", "v_north_m_s",
             "v_east_m_s", "v_down_m_s", "gnss_delay_max_s", "updates_rejected", "updates_too_old",
-            "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro"]
+            "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro", "nis_mean_mag"]
+PROBE_FIELD_YEAR = 2026.75  # the date of the probe's magnetic field, B_NED: World Magnetic Model at the start position
 
 
-def chain_truth(o):
+def chain_truth(o, probe):
     """The plant's outputs under the names SensorChain takes."""
     names = {"lat_deg": "lat_deg", "lon_deg": "lon_deg", "alt_m": "alt_m", "v_north_m_s": "v_north",
              "v_east_m_s": "v_east", "v_down_m_s": "v_down", "yaw_rad": "yaw", "pitch_rad": "pitch",
              "roll_rad": "roll", "p_rad_s": "p", "q_rad_s": "q", "r_rad_s": "r", "specificForce_x_m_s2": "f_x",
              "specificForce_y_m_s2": "f_y", "specificForce_z_m_s2": "f_z", "P_Pa": "p_pa"}
-    return {new: o[old] for old, new in names.items()} | {"temp_c": o["T_K"] - 273.15}
+    field = 100.0 * probe.ned_to_body(o["yaw_rad"], o["pitch_rad"], o["roll_rad"]) @ probe.B_NED  # gauss to uT
+    return ({new: o[old] for old, new in names.items()} | {"temp_c": o["T_K"] - 273.15}
+            | dict(zip(("b_x", "b_y", "b_z"), map(float, field))))
 
 
 def hemerion_sensors(probe):
-    """The probe's sensor source with its IMU, barometer and GNSS replaced by Hemerion's sensor chain."""
+    """The probe's sensor source with its IMU, barometer, GNSS and magnetometer replaced by Hemerion's sensor chain."""
 
     class HemerionSensors(probe.IdealSensors):
         def __init__(self, a, truth):
             super().__init__(a.seed)
-            self.before = chain_truth(truth)
-            self.chain = SensorChain(a.hemerion_fmus, self.before, seed=a.seed, step_s=probe.DT, imu=REALISTIC_IMU)
+            self.before = chain_truth(truth, probe)
+            self.chain = SensorChain(a.hemerion_fmus, self.before, seed=a.seed, step_s=probe.DT, imu=REALISTIC_IMU,
+                                     mag={}, gnc={"mag_date_year": PROBE_FIELD_YEAR})
             self.estimate = self.chain.gnc.reader(ESTIMATE)
 
         def measure(self, k, o):
-            now = chain_truth(o)
+            now = chain_truth(o, probe)
             decoded = self.chain.step(now, self.before)
             self.before = now
             self.magnetic_and_airspeed(k, k * probe.DT, o)

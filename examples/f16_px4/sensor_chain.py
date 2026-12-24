@@ -6,7 +6,7 @@
 # ------------------------------------------------------------------------------
 """Hemerion's sensor chain as one object: truth in, decoded samples and the navigation estimate out.
 
-Loads the IMU, BMP390 and GPS sensor FMUs and the GNC FMU with FMPy, and steps them in the order the GNC FMU needs:
+Loads the IMU, BMP390, GPS and (optionally) MMC5983MA sensor FMUs and the GNC FMU with FMPy, and steps them in the order the GNC FMU needs:
 the parts first, then the board that reads them. The decoded samples are the outputs of the PX4 measurement contract
 (interfaces/px4_measurement_v1.json).
 
@@ -33,6 +33,7 @@ TRUTH_TO_IMU = {"f_x_mps2": "f_x", "f_y_mps2": "f_y", "f_z_mps2": "f_z",
 TRUTH_TO_BARO = {"h_m": "alt_m", "p_Pa": "p_pa", "T_degC": "temp_c"}
 TRUTH_TO_GPS = {"latitude_deg": "lat_deg", "longitude_deg": "lon_deg", "altitude_m": "alt_m",
                 "v_north_mps": "v_north", "v_east_mps": "v_east", "v_down_mps": "v_down"}
+TRUTH_TO_MAG = {"b_x_ut": "b_x", "b_y_ut": "b_y", "b_z_ut": "b_z"}
 TRUTH_TO_INIT = {"init_lat_deg": "lat_deg", "init_lon_deg": "lon_deg", "init_alt_m": "alt_m",
                  "init_v_north_m_s": "v_north", "init_v_east_m_s": "v_east", "init_v_down_m_s": "v_down",
                  "init_yaw_rad": "yaw", "init_pitch_rad": "pitch", "init_roll_rad": "roll"}
@@ -90,14 +91,17 @@ def free_udp_port():
 
 
 class SensorChain:
-    """The three parts and the board, stepped at one rate.
+    """The parts and the board, stepped at one rate.
 
     `truth` is a dict: lat_deg, lon_deg, alt_m, v_north, v_east, v_down, yaw, pitch, roll, f_x, f_y, f_z, p, q, r,
     p_pa, temp_c (SI units and radians; specific force and rates in body axes, forward-right-down).
+
+    The magnetometer joins with `mag`, a dict of its FMU's parameters (may be empty); `truth` then also needs b_x, b_y,
+    b_z, the magnetic field in body axes [uT]. Without it the mag channel is left out of the decoded samples.
     """
 
     def __init__(self, fmus, truth, seed=1, step_s=STEP_S, gnss_steps=GNSS_STEPS, imu=None, baro=None, gps=None,
-                 gnc=None, ports=None):
+                 gnc=None, ports=None, mag=None):
         fmus = Path(fmus)
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         self.step_s, self.gnss_steps, self.steps = step_s, gnss_steps, 0
@@ -105,6 +109,7 @@ class SensorChain:
         port = free_udp_port()
         os.environ["HEMERION_IMU_FMU_SPI_BUS"] = f"hemerion_imu_spi_{port}"
         os.environ["HEMERION_BMP390_FMU_I2C_BUS"] = f"hemerion_bmp390_i2c_{port}"
+        os.environ["HEMERION_MMC5983MA_FMU_I2C_BUS"] = f"hemerion_mmc5983ma_i2c_{port}"
         os.environ["HEMERION_GPS_FMU_UDP_PORT"] = str(port)
 
         self.models = []
@@ -115,6 +120,12 @@ class SensorChain:
                                  {"sample_rate_hz": 1.0 / step_s, "seed": 10 * seed + 1} | hold | (imu or {}))
             self.baro = self._add(fmus / "hemerion_bmp390_fmu.fmu", {"seed": 10 * seed + 2} | hold | (baro or {}))
             self.gps = self._add(fmus / "hemerion_gps_fmu.fmu", {"seed": 10 * seed + 3} | (gps or {}))
+            self.mag = None
+            if mag is not None:
+                self.mag = self._add(fmus / "hemerion_mmc5983ma_fmu.fmu", {"seed": 10 * seed + 4} | hold | mag)
+                self._set_field(truth)  # the bring-up measures it
+                # step() gives the part the field at the end of the step, so a reading is not older than that.
+                gnc = {"use_magnetometer": 1, "mag_latency_s": 0.0} | (gnc or {})
             self.gnc = self._add(fmus / "hemerion_gnc_fmu.fmu",
                                  {"lat0_deg": truth["lat_deg"], "lon0_deg": truth["lon_deg"],
                                   "alt0_m": truth["alt_m"], "fix_period_s": step_s * gnss_steps,
@@ -125,17 +136,21 @@ class SensorChain:
             self.close()
             raise
         self.gnc.set({name: truth[key] for name, key in TRUTH_TO_INIT.items()})
-        present = [p["name"] for p in contract["ports"] if p["name"] in self.gnc.variables]
+        present = [p["name"] for p in contract["ports"] if p["name"] in self.gnc.variables
+                   and (p["channel"] != "mag" or self.mag is not None)]
         self.read_measurements = self.gnc.reader(present if ports is None else ports)
 
     def _add(self, path, parameters):
         self.models.append(Fmu(path, parameters))
         return self.models[-1]
 
+    def _set_field(self, truth):
+        self.mag.set({name: truth[key] for name, key in TRUTH_TO_MAG.items()})
+
     def step(self, truth, truth_at_start=None):
         """Advances every model by one step and returns the newest decoded samples.
 
-        The IMU and the barometer stamp their samples within the step and get `truth`. A GNSS epoch is valid at the
+        The IMU, the barometer and the magnetometer measure within the step and get `truth`. A GNSS epoch is valid at the
         start of the step it is sent in, so the receiver gets `truth_at_start` if the caller has it.
         """
         t = self.steps * self.step_s
@@ -146,6 +161,9 @@ class SensorChain:
         if self.steps % self.gnss_steps == 0:  # the GPS FMU sends one NAV-PVT per step of its own
             self.gps.set({name: (truth_at_start or truth)[key] for name, key in TRUTH_TO_GPS.items()})
             self.gps.slave.doStep(t, self.step_s * self.gnss_steps)
+        if self.mag is not None:
+            self._set_field(truth)
+            self.mag.slave.doStep(t, self.step_s)
         self.gnc.slave.doStep(t, self.step_s)
         self.steps += 1
         return self.read_measurements()

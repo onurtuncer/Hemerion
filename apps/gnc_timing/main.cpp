@@ -124,13 +124,8 @@ GnssReading fix_at(double t)
 
 bool start_filter()
 {
-  constexpr double density[] = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
   const LciFrame frame = LciFrame::fromGeodetic({ 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 }, 0.0);
-  etl::array<double, kNoiseDim> qc{};
-  for (std::size_t i = 0; i < 13; ++i)
-  {
-    qc[i] = density[i / 3] * density[i / 3];
-  }
+  const etl::array<double, kNoiseDim> qc = processNoiseDiagonal({});
   GeodeticState g;
   g.position = { 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 };
   g.v_ned = { 150.0, 0.0, 0.0 };

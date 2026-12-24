@@ -176,6 +176,33 @@ GeodeticState geodeticFromState(const LciFrame& frame, const SquareRootFilter::S
   return g;
 }
 
+Vec3 magneticFieldLci(const LciFrame& frame, const SquareRootFilter::State& x, const Vec3& field_ned, double t_s)
+{
+  Vec3 r_W = multiply(frame.rotation(),
+                      Vec3{ x[HEMERION_EKF_STATE_POSITION + 0],
+                            x[HEMERION_EKF_STATE_POSITION + 1],
+                            x[HEMERION_EKF_STATE_POSITION + 2] });
+  for (std::size_t i = 0; i < 3; ++i)
+    r_W[i] += frame.originEci()[i];
+  const Vec3 g = ecefToGeodetic(multiplyTransposed(rotationEciFromEcef(frame.earthRotationAngle(t_s)), r_W));
+  return multiply(frame.nedToLci({ g[0], g[1], g[2] }, t_s), field_ned);
+}
+
+etl::array<double, kNoiseDim> processNoiseDiagonal(const NoiseDensity& density)
+{
+  etl::array<double, kNoiseDim> qc{};
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    qc[HEMERION_EKF_NOISE_GYRO_OFFSET + i] = density.gyro * density.gyro;
+    qc[HEMERION_EKF_NOISE_ACCEL_OFFSET + i] = density.accel * density.accel;
+    qc[HEMERION_EKF_NOISE_GYRO_BIAS_WALK_OFFSET + i] = density.gyroBiasWalk * density.gyroBiasWalk;
+    qc[HEMERION_EKF_NOISE_ACCEL_BIAS_WALK_OFFSET + i] = density.accelBiasWalk * density.accelBiasWalk;
+    qc[HEMERION_EKF_NOISE_MAG_BIAS_WALK_OFFSET + i] = density.magBiasWalk * density.magBiasWalk;
+  }
+  qc[HEMERION_EKF_NOISE_BARO_BIAS_WALK_OFFSET] = density.baroBiasWalk * density.baroBiasWalk;
+  return qc;
+}
+
 etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootFilter::State& x,
                                                                const InitialSigma& sigma)
 {
@@ -194,6 +221,8 @@ etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootF
     variance[HEMERION_EKF_BLOCK_ACCEL_BIAS_OFFSET + i] = sigma.accelBias_m_s2 * sigma.accelBias_m_s2;
   }
   variance[HEMERION_EKF_BLOCK_BARO_BIAS_OFFSET] = sigma.baroBias_m * sigma.baroBias_m;
+  for (std::size_t i = 0; i < 3; ++i)
+    variance[HEMERION_EKF_BLOCK_MAG_BIAS_OFFSET + i] = sigma.magBias_ut * sigma.magBias_ut;
 
   // J = I with J[nu, phi] = [v]x and J[rho, phi] = [p]x; P = J diag(variance) J^T.
   const Vec3 v{ x[HEMERION_EKF_STATE_VELOCITY + 0],

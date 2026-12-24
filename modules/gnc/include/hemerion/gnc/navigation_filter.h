@@ -66,6 +66,14 @@ struct ImuReading
   etl::array<float, 3> accel_m_s2{};
 };
 
+/// One magnetometer reading: the calibrated field in body axes, and the reference field it is compared with.
+struct MagReading
+{
+  etl::array<float, 3> field_ut{};
+  Vec3 reference_ned_ut{};  ///< from a field model near the position; a few kilometres off changes it by ~0.1 uT
+  float sigma_ut = 0.5F;    ///< noise per axis given to the filter
+};
+
 /// The kind of a measurement is the sensor it came from (sqrt_filter.h).
 using MeasurementKind = SensorId;
 
@@ -73,15 +81,15 @@ using MeasurementKind = SensorId;
 /// told otherwise behaves exactly as it did before the gate existed.
 ///
 /// A measurement is gated when its whole-measurement NIS (z^T S^-1 z, 3 degrees of freedom for a GNSS position or
-/// velocity, 1 for the barometer) exceeds the limit for its kind. The limit is a chi-square quantile for the
-/// false-alarm rate the flight can afford: 16.27 (3 dof) and 10.83 (1 dof) are the 0.1 % points. The gate is judged
-/// against the filter's own covariance, which grows while measurements are refused, so a sensor that has been refused
-/// for long enough passes again once the filter is unsure enough to believe it; a filter that has diverged *with* a
-/// small covariance is the case this cannot rescue, and is why `unhealthyAfter` exists (alignment and reinitialisation,
-/// the next item of step 11, are the way back).
+/// velocity or the magnetometer, 1 for the barometer) exceeds the limit for its kind. The limit is a chi-square
+/// quantile for the false-alarm rate the flight can afford: 16.27 (3 dof) and 10.83 (1 dof) are the 0.1 % points. The
+/// gate is judged against the filter's own covariance, which grows while measurements are refused, so a sensor that has
+/// been refused for long enough passes again once the filter is unsure enough to believe it; a filter that has diverged
+/// *with* a small covariance is the case this cannot rescue, and is why `unhealthyAfter` exists (alignment and
+/// reinitialisation, the next item of step 11, are the way back).
 struct GateConfig
 {
-  etl::array<float, kSensorCount> nisLimit{ kNoGate, kNoGate, kNoGate };  ///< indexed by SensorId
+  etl::array<float, kSensorCount> nisLimit{ kNoGate, kNoGate, kNoGate, kNoGate };  ///< indexed by SensorId
   /// A sensor is unhealthy while this many of its measurements in a row have been gated; it recovers with the first
   /// one that passes.
   std::uint32_t unhealthyAfter = 10;
@@ -257,6 +265,15 @@ public:
     return status == FusionStatus::kApplied ? startReplay(start) : status;
   }
 
+  /// A magnetometer reading valid at t. The reference field is resolved in LCI when the reading is applied, at the
+  /// state it is applied to, so a rewind gives the same result as an on-time reading.
+  FusionStatus addMagnetometer(double t_s, const MagReading& reading)
+  {
+    std::size_t start = 0;
+    const FusionStatus status = insert(t_s, MeasurementKind::kMagnetometer, {}, 0.0F, 0.0F, start, reading);
+    return status == FusionStatus::kApplied ? startReplay(start) : status;
+  }
+
   /// The current estimate: the filter after the newest IMU sample.
   [[nodiscard]] const SquareRootFilter& filter() const { return nodes_.back().filter; }
   /// Time of the current estimate.
@@ -286,6 +303,7 @@ private:
     LciMeasurement lci;
     float baroAltitude_m = 0.0F;
     float baroSigma_m = 0.0F;
+    MagReading mag;
     bool reported = false;
     std::uint32_t replayedIntervals = 0;
   };
@@ -297,7 +315,8 @@ private:
                       const LciMeasurement& lci,
                       float baroAltitude_m,
                       float baroSigma_m,
-                      std::size_t& start)
+                      std::size_t& start,
+                      const MagReading& mag = {})
   {
     if (nodes_.empty())
       return FusionStatus::kNotStarted;
@@ -318,6 +337,7 @@ private:
     m.lci = lci;
     m.baroAltitude_m = baroAltitude_m;
     m.baroSigma_m = baroSigma_m;
+    m.mag = mag;
 
     const bool pending = t_s > nodes_.back().t_s;
     // Otherwise the filter is already past t: restart from the newest snapshot strictly earlier than t (the interval
@@ -438,6 +458,12 @@ private:
         break;
       case MeasurementKind::kBarometer:
         r = f.updateBarometer(m.baroAltitude_m, m.baroSigma_m, limit);
+        break;
+      case MeasurementKind::kMagnetometer:
+        r = f.updateMagnetometer(m.mag.field_ut.data(),
+                                 magneticFieldLci(frame_, f.state(), m.mag.reference_ned_ut, m.t_s).data(),
+                                 m.mag.sigma_ut,
+                                 limit);
         break;
     }
     if (m.reported)

@@ -272,8 +272,11 @@ struct Options
   double gps_latency_s = 0.0;
   /// Where the autopilot's fb.* comes from; anything but the plant needs --gnc.
   hemerion::examples::Feedback feedback = hemerion::examples::Feedback::kTruth;
-  double feedback_blend_s = 1.0;  ///< time constant of the blending in nav_feedback.hpp; 0: the raw estimate
-  int gnc_replay = 0;             ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
+  double feedback_blend_s = 1.0;   ///< time constant of the blending in nav_feedback.hpp; 0: the raw estimate
+  int gnc_replay = 0;              ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
+  double gnc_mag_sigma_ut = 0.0;   ///< --gnc: magnetometer noise given to the filter; 0 = not driven
+  double mag_hard_iron_ut = -1.0;  ///< 1-sigma per axis of the drawn hard iron; negative = the FMU's default
+  double mag_soft_iron = 0.0;      ///< 1-sigma of the drawn soft-iron matrix elements
   int seed = 0;
   // Overrides the derived GPS seed, because this page's GPS figures were
   // published against particular values of it.
@@ -412,6 +415,10 @@ void print_usage()
                "              reach the autopilot (default 1; 0 = in one step, which saturates the ailerons)\n"
                "  --gnc-replay  with --gnc: re-run a late fix over several steps, at most this many IMU\n"
                "              intervals per sample, as on the target (default 0 = at once; 2 or more)\n"
+               "  --gnc-mag   with --gnc: also drive the magnetometer and fuse it, with this noise per axis\n"
+               "              [uT] given to the filter (0.5 is the FMU's own; default 0 = not used)\n"
+               "  --mag-hard-iron  drawn hard iron, 1 sigma per axis [uT] (default: the FMU's, 1)\n"
+               "  --mag-soft-iron  drawn soft iron, 1 sigma per matrix element (default 0)\n"
                "  --gps-latency  receiver processing latency [s] (default 0). A real receiver\n"
                "              delivers an epoch's solution 50-200 ms after closing it; at the\n"
                "              trim speed that is 9-34 m of position error along the velocity\n"
@@ -448,7 +455,8 @@ void print_usage()
                "  --rtf       real-time factor pacing, e.g. 1 = wall-clock speed; 0 = unpaced (default)\n"
                "  --gnc       load hemerion_gnc_fmu.fmu as the bus master instead of waiting for f16_flight_computer:\n"
                "              the same drivers and filter in lockstep, the estimate to --nav-csv (default\n"
-               "              results/nav_estimate.csv); the magnetometer is not driven. Do not start the\n"
+               "              results/nav_estimate.csv); see --gnc-mag for the\n"
+               "              magnetometer. Do not start the\n"
                "              flight computer as well.\n"
                "  --gnc-fmu   path to the packaged hemerion_gnc_fmu.fmu (default: build-tree artifact)\n";
 }
@@ -459,7 +467,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 35> kValueOptions = { {
+constexpr std::array<ValueOption, 38> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -532,6 +540,16 @@ constexpr std::array<ValueOption, 35> kValueOptions = { {
           throw std::invalid_argument("--gnc-replay must be 0 (at once), or 2 and more: 1 never catches up");
         }
       } },
+    { "--gnc-mag",
+      [](Options& o, const char* v) {
+        o.gnc_mag_sigma_ut = std::stod(v);
+        if (!(o.gnc_mag_sigma_ut >= 0.0))
+        {
+          throw std::invalid_argument("--gnc-mag must be a noise in uT, or 0 (magnetometer not used)");
+        }
+      } },
+    { "--mag-hard-iron", [](Options& o, const char* v) { o.mag_hard_iron_ut = std::stod(v); } },
+    { "--mag-soft-iron", [](Options& o, const char* v) { o.mag_soft_iron = std::stod(v); } },
     { "--gps-latency",
       [](Options& o, const char* v) {
         o.gps_latency_s = std::stod(v);
@@ -980,8 +998,14 @@ int main(int argc, char** argv)
     // sample streams depend on the seed alone (part_bring_up.h).
     trim_point["imu::bring_up_timeout_s"] = options.bring_up_timeout_s;
     trim_point["baro::bring_up_timeout_s"] = options.bring_up_timeout_s;
-    // The GNC FMU does not drive the magnetometer, so nothing would bring it up.
-    trim_point["mag::bring_up_timeout_s"] = options.gnc ? 0.0 : options.bring_up_timeout_s;
+    // Without --gnc-mag the GNC FMU leaves the magnetometer alone, so nothing would bring it up.
+    const bool mag_driven = !options.gnc || options.gnc_mag_sigma_ut > 0.0;
+    trim_point["mag::bring_up_timeout_s"] = mag_driven ? options.bring_up_timeout_s : 0.0;
+    if (options.mag_hard_iron_ut >= 0.0)
+    {
+      trim_point["mag::hard_iron_sigma_ut"] = options.mag_hard_iron_ut;
+    }
+    trim_point["mag::soft_iron_sigma"] = options.mag_soft_iron;
     if (options.gnc)
     {
       // The frame origin the sidecar records (write_run_config), at the same full precision.
@@ -992,6 +1016,7 @@ int main(int argc, char** argv)
                                              options.gps_period_s,
                                              options.imu_range,
                                              options.gnc_replay);
+      hemerion::examples::set_gnc_magnetometer(trim_point, options.gnc_mag_sigma_ut, options.mag_date_year);
     }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;
@@ -1309,7 +1334,7 @@ int main(int argc, char** argv)
       sim->get_int_property("imu::ready_at_start")->get_value(),
       sim->get_int_property("baro::ready_at_start")->get_value(),
       sim->get_int_property("mag::ready_at_start")->get_value(),
-      !options.gnc,  // the gnc.fmu does not bring the magnetometer up
+      mag_driven,
     };
 
     sim->terminate();

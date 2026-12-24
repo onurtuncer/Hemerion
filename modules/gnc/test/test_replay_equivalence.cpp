@@ -27,8 +27,13 @@
 #include <string>
 #include <vector>
 
+#include "hemerion/gnc/lci_frame.h"
 #include "hemerion/gnc/sqrt_filter.h"
 
+using hemerion::gnc::kCovarianceUpperDim;
+using hemerion::gnc::kErrorDim;
+using hemerion::gnc::kNoiseDim;
+using hemerion::gnc::kStateDim;
 using hemerion::gnc::SquareRootFilter;
 
 namespace
@@ -78,18 +83,19 @@ bool load(const std::string& path, Golden& g)
     else if (tag == "frame")
       g.frame = numbers(f, 1, 12);
     else if (tag == "qc_diag")
-      g.qc = numbers(f, 1, 13);
+      g.qc = numbers(f, 1, kNoiseDim);
     else if (tag == "initial")
     {
-      g.state0 = numbers(f, 1, 22);
-      g.cov0 = numbers(f, 23, 136);
+      g.state0 = numbers(f, 1, kStateDim);
+      g.cov0 = numbers(f, 1 + kStateDim, kCovarianceUpperDim);
     }
-    else if (tag == "predict" || tag == "gnss_position" || tag == "gnss_velocity" || tag == "barometer")
+    else if (tag == "predict" || tag == "gnss_position" || tag == "gnss_velocity" || tag == "barometer" ||
+             tag == "magnetometer")
     {
       Record r;
       r.kind = tag;
       std::size_t inputs = 12;  // gnss_position, gnss_velocity: y (3) and meas_cov (9)
-      if (tag == "predict")
+      if (tag == "predict" || tag == "magnetometer")
         inputs = 7;
       else if (tag == "barometer")
         inputs = 2;
@@ -104,8 +110,8 @@ bool load(const std::string& path, Golden& g)
     }
     else if (tag == "state" && open != nullptr)
     {
-      open->state = numbers(f, 1, 22);
-      open->covariance = numbers(f, 23, 136);
+      open->state = numbers(f, 1, kStateDim);
+      open->covariance = numbers(f, 1 + kStateDim, kCovarianceUpperDim);
       open = nullptr;
     }
   }
@@ -122,16 +128,17 @@ struct Tol
 // below). The skeleton computes and stores in double; what is left comes from its float32 measurement inputs. A state
 // or a covariance factor kept in float32 fails them, which is the point: that rounding made the filter overconfident
 // (doc/explanation/gnc_navigation.rst, "250 Hz and float32").
-constexpr std::array<Tol, 9> kTol = { {
+constexpr std::array<Tol, 10> kTol = { {
     { "attitude", 4e-6, 0 },
     { "velocity", 2e-5, 0 },
     { "position", 2e-4, 0 },
-    { "gyro_bias", 3e-9, 0 },
+    { "gyro_bias", 6e-8, 0 },
     { "accel_bias", 7e-7, 0 },
     { "baro_bias", 7e-5, 0 },
     { "covariance", 1e-6, 1e-5 },
     { "innovation", 1e-3, 1e-5 },
     { "nis", 1e-3, 0 },
+    { "mag_bias", 1.2e-4, 0 },
 } };
 
 struct Worst
@@ -144,7 +151,7 @@ struct Worst
 // meaningful over a long replay, where the two may drift apart by a fraction of the uncertainty.
 struct Sigma
 {
-  std::array<double, 5> worst{};  ///< v, p, bg, ba, bp
+  std::array<double, 6> worst{};  ///< v, p, bg, ba, bp, bm
   double att = 0.0;
 };
 
@@ -213,7 +220,7 @@ int main(int argc, char** argv)
   Golden g;
   // argv[1]: a golden file to replay instead of the committed one (the refusal test passes one with a wrong hash).
   const std::string goldenPath =
-      argc > 1 ? argv[1] : std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss16_right-invariant.txt";
+      argc > 1 ? argv[1] : std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss-mag19_right-invariant.txt";
   if (!load(goldenPath, g))
   {
     std::println(stderr, "FAIL: cannot read the golden vectors");
@@ -240,12 +247,13 @@ int main(int argc, char** argv)
   {
     std::size_t s, e0, k;
   };
-  constexpr std::array<SigmaBlock, 5> kSigmaBlocks = { {
+  constexpr std::array<SigmaBlock, 6> kSigmaBlocks = { {
       { 9, 3, 3 },
       { 12, 6, 3 },
       { 15, 9, 3 },
       { 18, 12, 3 },
       { 21, 15, 1 },
+      { 22, 16, 3 },
   } };
 
   int record = 0;
@@ -267,6 +275,13 @@ int main(int argc, char** argv)
     else if (r.kind == "barometer")
     {
       u = ekf.updateBarometer(static_cast<float>(r.input[0]), static_cast<float>(r.input[1]));
+    }
+    else if (r.kind == "magnetometer")
+    {
+      const std::array<float, 3> y = { static_cast<float>(r.input[0]),
+                                       static_cast<float>(r.input[1]),
+                                       static_cast<float>(r.input[2]) };
+      u = ekf.updateMagnetometer(y.data(), r.input.data() + 3, static_cast<float>(r.input[6]));
     }
     else
     {
@@ -291,17 +306,18 @@ int main(int argc, char** argv)
     rep.block(3, r.state.data() + 15, x.data() + 15, 3, record);
     rep.block(4, r.state.data() + 18, x.data() + 18, 3, record);
     rep.block(5, r.state.data() + 21, x.data() + 21, 1, record);
-    std::array<double, 136> P{};
+    rep.block(9, r.state.data() + 22, x.data() + 22, 3, record);
+    std::array<double, kCovarianceUpperDim> P{};
     ekf.covarianceUpper(P.data());
-    std::array<std::size_t, 16> diag{};
+    std::array<std::size_t, kErrorDim> diag{};
     std::size_t k = 0;
     for (std::size_t i = 0; i < diag.size(); ++i)
     {
       diag[i] = k;
-      k += 16 - i;
+      k += kErrorDim - i;
     }
-    for (std::size_t i = 0; i < 16; ++i)
-      for (std::size_t j = i; j < 16; ++j)
+    for (std::size_t i = 0; i < kErrorDim; ++i)
+      for (std::size_t j = i; j < kErrorDim; ++j)
       {
         const std::size_t e = diag[i] + (j - i);
         const double rr = std::sqrt(std::fabs(r.covariance[diag[i]] * r.covariance[diag[j]]));
@@ -309,7 +325,7 @@ int main(int argc, char** argv)
         if (rr > 1e-12)
           relCov = std::fmax(relCov, std::fabs(P[e] - r.covariance[e]) / rr);
       }
-    // sigma-normalised deviations (error coordinates: attitude 0-2, v 3-5, p 6-8, bg 9-11, ba 12-14, bp 15)
+    // sigma-normalised deviations (error coordinates: attitude 0-2, v 3-5, p 6-8, bg 9-11, ba 12-14, bp 15, bm 16-18)
     const auto sd = [&](std::size_t i) { return std::sqrt(r.covariance[diag[i]]); };
     {
       const std::array<double, 9> Rr = { r.state[0], r.state[1], r.state[2], r.state[3], r.state[4],

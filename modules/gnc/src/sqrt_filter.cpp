@@ -420,6 +420,28 @@ UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m, float g
                 gateNis);
 }
 
+UpdateResult
+SquareRootFilter::updateMagnetometer(const float* yBody_ut, const double* refFieldLci_ut, float sigma_ut, float gateNis)
+{
+  etl::array<double, HEMERION_EKF_MAGNETOMETER_N_IN> in{};
+  for (std::size_t i = 0; i < kStateDim; ++i)
+    in[HEMERION_EKF_MAGNETOMETER_IN_STATE + i] = x_[i];
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    in[HEMERION_EKF_MAGNETOMETER_IN_Y + i] = static_cast<double>(yBody_ut[i]);
+    in[HEMERION_EKF_MAGNETOMETER_IN_REF_FIELD + i] = refFieldLci_ut[i];
+  }
+  in[HEMERION_EKF_MAGNETOMETER_IN_MEAS_SIGMA] = static_cast<double>(sigma_ut);
+  etl::array<double, HEMERION_EKF_MAGNETOMETER_N_OUT> o{};
+  hemerion_ekf_magnetometer(in.data(), o.data());
+  return update(SensorId::kMagnetometer,
+                o.data() + HEMERION_EKF_MAGNETOMETER_OUT_Z,
+                o.data() + HEMERION_EKF_MAGNETOMETER_OUT_H,
+                o.data() + HEMERION_EKF_MAGNETOMETER_OUT_R,
+                3,
+                gateNis);
+}
+
 void SquareRootFilter::covarianceUpper(double* out) const
 {
   std::size_t k = 0;
