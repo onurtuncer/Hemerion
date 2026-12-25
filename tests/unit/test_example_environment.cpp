@@ -34,11 +34,13 @@
 using hemerion::examples::dryden_low_altitude;
 using hemerion::examples::gps_velocity_model_from_option;
 using hemerion::examples::gps_velocity_model_name;
+using hemerion::examples::GpsOutageOption;
 using hemerion::examples::GpsVelocityModel;
 using hemerion::examples::kCorrelatedReceiver;
 using hemerion::examples::kFeetToMetres;
 using hemerion::examples::kWhiteReceiver;
 using hemerion::examples::parse_csv_doubles;
+using hemerion::examples::parse_gps_outage;
 using hemerion::examples::total_sigma;
 
 #define CHECK(condition) check((condition), #condition, __FILE__, __LINE__)
@@ -302,6 +304,28 @@ void test_gps_velocity_option()
   CHECK(std::string(gps_velocity_model_name(GpsVelocityModel::kSpeedCourse)) == "speed_course");
 }
 
+// --gps-outage: two times, in order. No outage unless asked for.
+void test_gps_outage_option()
+{
+  CHECK(!GpsOutageOption{}.set());
+  const GpsOutageOption outage = parse_gps_outage("60,200");
+  CHECK(outage.set() && outage.start_s == 60.0 && outage.end_s == 200.0);
+  CHECK(parse_gps_outage("0,1").set());
+  for (const char* bad : { "60", "60,60", "60,50", "-1,5", "60,", "a,b", "1,2,3", "nan,5", "" })
+  {
+    bool refused = false;
+    try
+    {
+      (void)parse_gps_outage(bad);
+    }
+    catch (const std::invalid_argument&)
+    {
+      refused = true;
+    }
+    CHECK(refused);
+  }
+}
+
 }  // namespace
 
 int main()
@@ -312,6 +336,7 @@ int main()
   test_parser_rejects_everything_else();
   test_gps_presets_keep_their_promise();
   test_gps_velocity_option();
+  test_gps_outage_option();
 
   std::puts("test_example_environment: all checks passed");
   return 0;

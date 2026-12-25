@@ -47,8 +47,10 @@ HERE = Path(__file__).resolve().parent
 COMPARE = HERE.parent / "examples" / "f16_trim_ecos" / "compare_navigation.py"
 AGGREGATE = HERE / "aggregate_navigation_batch.py"
 # The reference windows, as scripts/run_integration_case.py's CASES, and the host that flies each case.
-CASES = {"11": 200.0, "12": 200.0, "13.1": 60.0, "13.2": 60.0, "13.3": 240.0, "13.4": 240.0}
-HOSTS = {"11": "f16_trim_cosim", "12": "f16_trim_cosim", "13.1": "f16_autopilot_cosim",
+# "11-outage" is case 11 without a fix from OUTAGE_START_S to the end: GNSS lost in flight.
+CASES = {"11": 200.0, "11-outage": 200.0, "12": 200.0, "13.1": 60.0, "13.2": 60.0, "13.3": 240.0, "13.4": 240.0}
+OUTAGE_START_S = 60.0
+HOSTS = {"11": "f16_trim_cosim", "11-outage": "f16_trim_cosim", "12": "f16_trim_cosim", "13.1": "f16_autopilot_cosim",
          "13.2": "f16_autopilot_cosim", "13.3": "f16_autopilot_cosim", "13.4": "f16_autopilot_cosim"}
 
 
@@ -79,10 +81,12 @@ def host_path(args: argparse.Namespace) -> Path:
 
 def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
     out.mkdir(parents=True, exist_ok=False)
-    command = [str(host), "--gnc", "--case", args.case, "--seed", str(seed), "--stop", f"{args.stop:g}",
+    command = [str(host), "--gnc", "--case", args.case.removesuffix("-outage"), "--seed", str(seed), "--stop", f"{args.stop:g}",
                "--step", "0.004", "--gps-period", "0.1", "--imu-rate", "250", "--rtf", "0"]
     if args.turbulence > 0.0:
         command += ["--turbulence", f"{args.turbulence:g}", "--turbulence-seed", str(seed)]
+    if args.case.endswith("-outage"):
+        command += ["--gps-outage", f"{OUTAGE_START_S:g},{args.stop + 1.0:g}"]
     if args.gps_latency is not None:
         command += ["--gps-latency", f"{args.gps_latency:g}"]
     if args.feedback is not None:

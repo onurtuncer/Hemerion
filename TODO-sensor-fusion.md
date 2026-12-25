@@ -810,10 +810,17 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       without GNSS does the same, so it is not the BMP390's rating. After 60 s
       of GNSS the filter survives a 140 s outage (11 seeds, ANEES tilt 0.9).
       `doc/explanation/gnc_navigation.rst`, "Without a fix from the start".
-      Decide: do not declare the solution valid before a first fix or a gyro
-      bias from standing still (alignment, below); change the update
-      (Aetherion); and whether case 12 stays the degraded-mode case or an
-      outage flight takes over.
+      Decided by Onur the same day: the estimate is not valid before GNSS has
+      aligned it, and an outage flight takes over as the degraded mode.
+      Changing the update (Aetherion) is left for later.
+- [x] Validity of the estimate (2026-12-25): `NavigationFilter::validity()`,
+      fault 0x0205, `nav_valid` of the GNC FMU, after 30 s of GNSS. Measured:
+      ANEES tilt 21 after 10 s, 2.5 after 20 s, 1.8 after 30 s (9 seeds each).
+      `--gps-outage` in both F-16 hosts, `11-outage` in the batch and the
+      judge; case 12 passes when it is never called valid.
+- [ ] Act on it: `--feedback nav` and the flight computer fly on the estimate
+      whether it is valid or not.
+- [ ] Fly the 50-seed batch with `11-outage` once, for its record.
 - [ ] Alignment and in-air reinitialisation. Heading initialisation must not
       use GNSS course (2.28 degrees from yaw in a 10 m/s crosswind).
 - [ ] Innovation telemetry to the ground station.

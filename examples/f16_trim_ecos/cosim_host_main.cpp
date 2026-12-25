@@ -298,6 +298,7 @@ struct Options
   // How long after closing an epoch the receiver delivers its solution. 0 is
   // the instantaneous receiver this example had before; see --gps-latency.
   double gps_latency_s = 0.0;
+  hemerion::examples::GpsOutageOption gps_outage;  ///< --gps-outage: a scripted loss of the fix
   int gnc_replay = 0;              ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
   double gnc_mag_sigma_ut = 0.0;   ///< --gnc: magnetometer noise given to the filter; 0 = not driven
   double mag_hard_iron_ut = -1.0;  ///< 1-sigma per axis of the drawn hard iron; negative = the FMU's default
@@ -396,6 +397,8 @@ void print_usage()
                "  --mag-calibrate  with --gnc-mag: calibrate the magnetometer before the flight, turning the\n"
                "              aircraft through all headings with up to this much pitch and roll [deg]\n"
                "              (default 0 = not calibrated)\n"
+               "  --gps-outage  <start>,<end>: no GNSS fix for epochs valid in [start, end) s (default none). The\n"
+               "              receiver keeps sending, without a fix; the filter flies on the IMU and the barometer\n"
                "  --gps-latency  receiver processing latency [s] (default 0). A real receiver\n"
                "              delivers an epoch's solution 50-200 ms after closing it; at the\n"
                "              trim speed that is 9-34 m of position error along the velocity\n"
@@ -453,7 +456,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 40> kValueOptions = { {
+constexpr std::array<ValueOption, 41> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -533,6 +536,7 @@ constexpr std::array<ValueOption, 40> kValueOptions = { {
           throw std::invalid_argument("--mag-calibrate must be a tilt from 0 (no calibration) to 90 deg");
         }
       } },
+    { "--gps-outage", [](Options& o, const char* v) { o.gps_outage = hemerion::examples::parse_gps_outage(v); } },
     { "--gps-latency",
       [](Options& o, const char* v) {
         o.gps_latency_s = std::stod(v);
@@ -792,6 +796,11 @@ void write_run_config(const std::filesystem::path& csv_path, const Options& opti
   }
   // Written in full so a figure can be checked against the model that made it.
   const GpsErrorModel& receiver = options.gps_correlated_errors ? kCorrelatedReceiver : kWhiteReceiver;
+  if (options.gps_outage.set())
+  {
+    out << "gps_outage_start_s=" << options.gps_outage.start_s << "\n"
+        << "gps_outage_end_s=" << options.gps_outage.end_s << "\n";
+  }
   out << "check_case=" << options.check_case << "\n"
       << "dynamic_platform=" << options.dynamic_platform << "\n"
       << "cocom_limits_enabled=" << (options.cocom_limits ? 1 : 0) << "\n"
@@ -1201,6 +1210,11 @@ int main(int argc, char** argv)
     trim_point["gps::course_correlated_deg"] = receiver.course_correlated_deg;
     trim_point["gps::velocity_correlation_time_s"] = receiver.velocity_correlation_time_s;
     trim_point["gps::latency_s"] = options.gps_latency_s;
+    if (options.gps_outage.set())
+    {
+      trim_point["gps::outage_start_s"] = options.gps_outage.start_s;
+      trim_point["gps::outage_end_s"] = options.gps_outage.end_s;
+    }
     trim_point["gps::accuracy_scale"] = receiver.accuracy_scale;
     trim_point["gps::vertical_speed_noise_mps"] = receiver.vertical_speed_noise_mps;
     trim_point["gps::vertical_speed_correlated_mps"] = receiver.vertical_speed_correlated_mps;

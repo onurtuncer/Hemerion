@@ -125,6 +125,7 @@ sample to `results/nav_estimate.csv` and every update to `results/nav_updates.cs
 ```
 ./f16_flight_computer --nav-config results/f16_truth.config     # terminal 1
 ./f16_trim_cosim --rtf 1 --gps-latency 0.3                       # terminal 2
+./f16_trim_cosim --rtf 1 --gps-outage 60,120                     # terminal 2 instead: no fix from 60 s to 120 s
 python compare_navigation.py --truth results/f16_truth.csv \
     --estimate results/nav_estimate.csv --updates results/nav_updates.csv
 ```

@@ -262,6 +262,9 @@ void FlightNavigation::print_summary() const
                c.rewinds,
                c.replayedIntervals,
                max_delay_s_);
+  std::println("[fc] nav: estimate {} ({:.1f} s of GNSS)",
+               filter_->validity() == gnc::NavigationValidity::kValid ? "valid" : "NOT VALID, never aligned by GNSS",
+               filter_->aidedTime());
 }
 
 }  // namespace hemerion::examples::f16_trim_ecos

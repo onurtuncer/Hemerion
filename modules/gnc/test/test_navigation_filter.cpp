@@ -538,8 +538,74 @@ void testMagnetometer()
         "mag: a magnet nearby is gated and reported");
 }
 
+/// The estimate is valid once GNSS has aided the filter for long enough, and not before: a barometer does not count,
+/// a gap in the fixes does not count, a late fix counts as an on-time one, and losing GNSS later changes nothing.
+void testValidity()
+{
+  const Setup s;
+  const auto unused = std::make_unique<Nav>();
+  check(unused->validity() == NavigationValidity::kNotStarted, "valid: not started");
+  check(!unused->setAlignmentTime(-1.0) && !unused->setAlignmentTime(std::nan("")), "valid: bad times refused");
+
+  hemerion::fault::FaultRegistry registry;
+  check(registerNavigationFaults(registry) == hemerion::fault::FaultRegistryError::kNone, "valid: faults registered");
+  const auto owner = std::make_unique<Nav>();
+  Nav& nav = *owner;
+  check(nav.setAlignmentTime(0.5), "valid: alignment time");
+  check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "valid: initialise");
+  nav.addImu(imuAt(0));
+
+  // Barometer only: it never becomes valid, and the registry says so.
+  std::size_t k = 1;
+  const auto flyTo = [&](double t) {
+    for (; static_cast<double>(k) * kImuDt <= t + 1e-9; ++k)
+    {
+      if (k % 5 == 0)
+        (void)nav.addBarometer(static_cast<double>(k) * kImuDt, 69680.0, 1.0F);
+      nav.addImu(imuAt(k));
+    }
+  };
+  flyTo(1.0);
+  updateNavigationFaults(nav, registry);
+  check(nav.counters().measurementsApplied > 0 && nav.aidedTime() == 0.0, "valid: the barometer aligns nothing");
+  check(nav.validity() == NavigationValidity::kAligning && registry.is_active(kFaultNavigationNotValid),
+        "valid: aligning without GNSS");
+
+  // Fixes 0.1 s apart, each delivered 20 ms late: 0.5 s of them is the sixth.
+  for (int i = 0; i < 6; ++i)
+  {
+    check(nav.validity() == NavigationValidity::kAligning, "valid: not before the time is up");
+    const double t = 1.1 + 0.1 * i;
+    flyTo(t + 0.02);
+    check(nav.addGnss(t, fixAt(t)) == FusionStatus::kApplied, "valid: late fix applied");
+  }
+  updateNavigationFaults(nav, registry);
+  check(std::fabs(nav.aidedTime() - 0.5) < 1e-9, "valid: aided time");
+  check(nav.validity() == NavigationValidity::kValid && !registry.is_active(kFaultNavigationNotValid),
+        "valid: aligned, fault cleared");
+  flyTo(4.0);
+  check(nav.validity() == NavigationValidity::kValid, "valid: stays so without GNSS");
+
+  // Two fixes far apart do not align: the gap counts as one second at most.
+  const auto gapOwner = std::make_unique<Nav>();
+  Nav& gap = *gapOwner;
+  check(gap.setAlignmentTime(1.5), "valid: alignment time of the gap");
+  check(gap.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "valid: initialise the gap");
+  gap.addImu(imuAt(0));
+  for (std::size_t j = 1; static_cast<double>(j) * kImuDt <= 3.0; ++j)
+  {
+    const double t = static_cast<double>(j) * kImuDt;
+    if (j == 10 || t + kImuDt > 3.0)
+      (void)gap.addGnss(t, fixAt(t));
+    gap.addImu(imuAt(j));
+  }
+  check(gap.counters().measurementsApplied == 4 && gap.aidedTime() == kLongestAidedGap_s, "valid: a gap is capped");
+  check(gap.validity() == NavigationValidity::kAligning, "valid: a gap does not align");
+}
+
 int main()
 {
+  testValidity();
   testMagnetometer();
   testDelayedEqualsOnTime();
   testOrderMatchesManualSequence();
