@@ -724,9 +724,8 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       NIS 3.03 / 2.98; position (ANEES 14, mostly LCI y, 0.4-0.7 m slow wander
       under a 0.1 m sigma) and yaw (sigma collapses to ~1 deg while the error
       reaches 12-14 deg, in calm air too) overconfident; errors 0.39 m,
-      0.023 m/s, 2.5 deg rms. Case 12 diverges in every seed (baro NIS 91: the
-      BMP390 below its rated floor taken at face value with no GNSS and no
-      gating). Tables and reading: `doc/explanation/gnc_navigation.rst`, "Monte Carlo
+      0.023 m/s, 2.5 deg rms. Case 12 diverges in every seed (first blamed on the
+      BMP390's rated floor; wrong, see 2026-12-25 below). Tables and reading: `doc/explanation/gnc_navigation.rst`, "Monte Carlo
       batch". `compare_navigation.py`'s rotation log is now finite near
       180 deg (it was dividing by sin of the angle).
 - [ ] Judge on the cases already named in `TODO.md`: case 11 baseline, case 12
@@ -734,8 +733,8 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       growing on case 11 without a magnetometer is expected.
       From the first batch: yaw false observability on case 11 (and the
       position overconfidence it plausibly drives through Earth rate) goes to
-      Aetherion's step 7; case 12 needs innovation gating (step 11) before it
-      can be judged.
+      Aetherion's step 7; case 12 fails, and gating will not change that
+      (2026-12-25 below).
 
 ### Step 11 — Target timing and fault logic
 
@@ -805,8 +804,16 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       workflow, and case 12 has not been flown with it. Unit tests
       (`gnc.navigation_filter`, `testGate`) have not run anywhere yet.
       A NIS gate alone will not save case 12: 46 of 50 seeds have a mean
-      barometer NIS of 0.43 to 1.1 and still diverge (2026-12-25). Use the
-      sensor's rated range as well.
+      barometer NIS of 0.43 to 1.1 and still diverge (2026-12-25).
+- [ ] **Barometer without a GNSS fix from the start** (2026-12-25). The update
+      gives false confidence in tilt while the gyro bias is unknown; case 11
+      without GNSS does the same, so it is not the BMP390's rating. After 60 s
+      of GNSS the filter survives a 140 s outage (11 seeds, ANEES tilt 0.9).
+      `doc/explanation/gnc_navigation.rst`, "Without a fix from the start".
+      Decide: do not declare the solution valid before a first fix or a gyro
+      bias from standing still (alignment, below); change the update
+      (Aetherion); and whether case 12 stays the degraded-mode case or an
+      outage flight takes over.
 - [ ] Alignment and in-air reinitialisation. Heading initialisation must not
       use GNSS course (2.28 degrees from yaw in a 10 m/s crosswind).
 - [ ] Innovation telemetry to the ground station.

@@ -333,12 +333,10 @@ two overconfident quantities (:ref:`gnc_rate_250`):
   1.8\times10^{-5}` rad/s of tilt rate, which leaks gravity into horizontal
   position over the window. The wander is as large in calm air, so turbulence
   is not the cause.
-* **Case 12 diverges.** At Mach 2 and 30 000 ft the BMP390 is below its rated
-  floor (``conversions_out_of_rating`` counts every sample), and with no GNSS
-  fix the filter takes its readings at face value: barometer NIS 91 against 1.
-  Rejecting them is innovation gating and sensor health (step 11). Without it,
-  the vertical channel and then attitude are pulled away. In the first 30 s the
-  filter is still conservative (position z rms 0.16).
+* **Case 12 diverges.** With no GNSS fix the estimate drifts away under a small
+  sigma. This was first blamed on the BMP390 working below its rated floor. That
+  was wrong: see :ref:`gnc_never_fixed`. In the first 30 s the filter is still
+  conservative (position z rms 0.16).
 * The barometer NIS of 0.115 on case 11 is the conservative baro noise already
   seen in the 20 s run.
 
@@ -517,14 +515,82 @@ band for 50 runs beside it:
 * **The barometer's NIS does not show case 12's error.** Its mean of 93 comes
   from 4 seeds of 50. The other 46 have 0.43 to 1.1, no more than a healthy
   sensor, while their median position error is still 4.1 km. A gate on the
-  barometer's NIS would therefore leave most of these flights as they are. They
-  need the sensor's rated range (``conversions_out_of_rating``) or a sigma that
-  grows honestly without GNSS.
+  barometer's NIS would therefore leave most of these flights as they are.
+  :ref:`gnc_never_fixed` has the cause.
 
 These are second-half means. ``judge_navigation.py`` instead asks which share of
 the samples from 10 s on is inside the band; its verdict is in the run's
 ``step10-summary`` artifact and is not reported here. The figures per seed are in
 ``results/sensor-fusion/step10/``.
+
+.. _gnc_never_fixed:
+
+Without a fix from the start
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Case 12 never has GNSS: the receiver's platform limit stops it at 610 m/s. Why
+the filter then grows sure of a wrong answer was tested on 2026-12-25 by changing
+one thing at a time. Error and sigma are at 200 s; ANEES is over 100 s to 200 s,
+2 for a consistent tilt:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 12 21 21
+
+   * - Flight
+     - Seeds
+     - Tilt error / sigma, seed 20
+     - ANEES tilt, mean
+   * - Case 12 as it is
+     - 50
+     - 2.6° / 0.36°
+     - 1.6e6
+   * - Case 12, barometer ignored
+     - 2
+     - 17° / 23°
+     - 0.3
+   * - Case 11 without GNSS
+     - 3
+     - 4.4° / 0.12°
+     - 4e5
+   * - The same, gyro bias 1e-5 rad/s, attitude sigma 0.006°
+     - 3
+     - 0.32° / 0.13°
+     - 5.3
+   * - Case 11, GNSS for 60 s, then none
+     - 11
+     - 0.15° / 0.33°
+     - 0.9
+
+* **The barometer's rating is not the cause.** Case 11 flies at 10 000 ft, well
+  inside it, and diverges as badly. The BMP390 model also does not degrade
+  outside its rating, it only counts the conversions. With the fix restored
+  (``--dyn-model -1``, 2 seeds) case 12 is consistent in position and tilt, and
+  the barometer's NIS is the same 0.45.
+* **The barometer update is.** Without it the filter is honest to the end,
+  with a sigma that grows to 23°. With it the tilt sigma shrinks to a few tenths of
+  a degree, though a barometer measures no tilt.
+* **It needs a large tilt error.** The gyro's turn-on bias is unknown (2e-3 rad/s
+  sigma in the filter), so without GNSS the tilt reaches degrees within a minute.
+  The smaller the tilt, the smaller the overconfidence. This points to the
+  filter's linearisation. A tilt :math:`\theta` lowers the vertical specific force
+  by about :math:`g\theta^2/2`, 0.02 m/s² at 3.5°, which no linear term
+  describes. The filter reads the height drift as information on tilt and gyro
+  bias instead. That explanation fits all the runs; it has not been isolated.
+* **An outage is a different matter.** After 60 s of GNSS the gyro bias and tilt
+  are known, and the filter stays consistent for the next 140 s. The horizontal
+  error at the end is 218 m in the median and 509 m at worst over 11 seeds, the
+  height error 2.7 m and 5 m. One seed is overconfident in position (ANEES 12
+  against 3).
+
+Two remedies were tried and neither is enough. A larger barometer bias walk (5 or
+20 m/√s instead of 0.05) stops the divergence but leaves tilt overconfident:
+NEES 7 to 34 at 200 s over three seeds. Letting the barometer correct only the vertical states
+and not the tilt (a Schmidt update, one seed) keeps tilt honest, but the height
+error reaches hundreds of metres.
+
+The settings of rows 4 and 5, and the remedies, were set through temporary hooks
+that are not in the repository.
 
 .. _gnc_target_timing:
 
