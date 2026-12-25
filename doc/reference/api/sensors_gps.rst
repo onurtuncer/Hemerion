@@ -92,6 +92,13 @@ late arrival.
 
 .. doxygenfile:: Hemerion/gps/fmu/gpsLatencyLine.hpp
 
+Scripted outage
+---------------
+
+A loss of the fix at a chosen time. The epochs keep coming, without a fix.
+
+.. doxygenfile:: Hemerion/gps/fmu/gpsOutage.hpp
+
 UDP sender
 ----------
 

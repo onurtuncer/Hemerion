@@ -42,6 +42,7 @@
 
 #include "Hemerion/gps/fmu/gpsDynamicsModel.hpp"
 #include "Hemerion/gps/fmu/gpsLatencyLine.hpp"
+#include "Hemerion/gps/fmu/gpsOutage.hpp"
 #include "Hemerion/gps/fmu/gpsNoiseModel.hpp"
 #include "Hemerion/gps/fmu/ubxEmitter.hpp"
 #include "Hemerion/gps/fmu/udpSender.hpp"
@@ -174,6 +175,11 @@ public:
         .setVariability(variability_t::FIXED)
         .setDescription("Error-model RNG seed; 0 draws a nondeterministic one, any other value makes the run "
                         "reproducible");
+    noise_parameter("outage_start_s", &outage_.start_s, "Start of a scripted loss of the fix [s]");
+    noise_parameter("outage_end_s",
+                    &outage_.end_s,
+                    "End of the scripted loss of the fix [s]; no outage unless it is after the start. Epochs keep "
+                    "coming, without a fix");
     register_real("latency_s", &latency_s_)
         .setCausality(causality_t::PARAMETER)
         .setVariability(variability_t::FIXED)
@@ -296,6 +302,7 @@ public:
     dynamics_.set_config(kDefaultDynamics);
     last_verdict_ = GpsDynamicsVerdict::kValid;
 
+    outage_ = {};
     sender_.reset();
     latency_line_.reset();
   }
@@ -338,6 +345,8 @@ protected:
     // real motion that breaks carrier tracking, not the receiver's estimate
     // of it.
     const GpsDynamicsVerdict verdict = dynamics_.apply(truth_, fix);
+    // By validity time: the truth of this step is the position at its start.
+    (void)outage_.apply(currentTime(), fix);
     if (verdict != last_verdict_)
     {
       debugLog(fmiOK, std::string("[hemerion_gps_fmu] Fix validity now: ") + verdict_name(verdict));
@@ -424,6 +433,7 @@ private:
   GpsDynamicsModel dynamics_{ kDefaultDynamics };
   std::optional<UdpSender> sender_;
   GpsTruthSample truth_;
+  GpsOutage outage_;
   GpsDynamicsVerdict last_verdict_ = GpsDynamicsVerdict::kValid;
 
   // GpsTruthSample stores these as float (they are wire-scale quantities);

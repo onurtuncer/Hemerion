@@ -34,6 +34,24 @@ steps (:ref:`gnc_target_timing`).
 
 To give the filter a magnetometer, see :ref:`howto_magnetometer`.
 
+Lose GNSS in flight
+-------------------
+
+Take the fix away at a chosen time, here from 60 s to the end:
+
+.. code-block:: bash
+
+   ./f16_trim_cosim --gnc --seed 11 --stop 200 --step 0.004 --gps-period 0.1 \
+       --imu-rate 250 --rtf 0 --gps-outage 60,201
+
+The host prints since when the estimate was valid::
+
+   [cosim] gnc: estimate valid from t = 30.104000 s
+
+If it prints ``NEVER VALID``, the filter had less than 30 s of GNSS. Do not use
+that estimate: its sigmas are wrong too (:ref:`gnc_validity`). For many seeds,
+give the batch below ``--case 11-outage``.
+
 Fly hard turns
 --------------
 

@@ -652,6 +652,10 @@ the receiver has to do after its tracking loops dropped lock.
    * - ``reacquisition_time_s``
      - 2.0 s
      - hold-off before a fix returns after any limit trips
+   * - ``outage_start_s``, ``outage_end_s``
+     - 0, 0
+     - no fix for epochs valid from the start up to the end, whatever the
+       dynamics; no outage unless the end is after the start
 
 The defaults therefore describe a stock M9N configured for a launch vehicle,
 which is why a rocket co-simulation shows the GPS dropping out through boost

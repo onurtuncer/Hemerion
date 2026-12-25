@@ -104,6 +104,17 @@ class MonteCarloConsistency(unittest.TestCase):
             self.assertAlmostEqual(report["consistency"]["yaw"]["band_high"], high)
             self.assertIn("tilt_rms", report["figures"])
 
+    def test_a_scripted_outage_is_its_own_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "results").mkdir(parents=True)
+            (run / "run.json").write_text(json.dumps({"case": "11-outage", "seed": 1, "exit_code": 0}), encoding="utf-8")
+            sidecar = run / "results" / "f16_truth.config"
+            sidecar.write_text("check_case=11\nseed=1\n", encoding="utf-8")
+            self.assertEqual(agg.Run(run).case, "11")
+            sidecar.write_text("gps_outage_start_s=60\ngps_outage_end_s=201\ncheck_case=11\nseed=1\n", encoding="utf-8")
+            self.assertEqual(agg.Run(run).case, "11-outage")
+
     def test_inflated_sigmas_fall_below(self):
         rng = np.random.default_rng(8)
         with tempfile.TemporaryDirectory() as tmp:

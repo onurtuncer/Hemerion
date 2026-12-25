@@ -36,7 +36,7 @@ def good_report(case: str) -> dict:
                 "gnss_velocity": {"dim": 3, "updates": 4000 if gnss else 0, "pooled_mean": 3.0},
                 "barometer": {"dim": 1, "updates": 20000, "pooled_mean": 1.0}},
         "figures": {"position_rms": {"mean": 0.4}, "velocity_rms": {"mean": 0.03}, "tilt_rms": {"mean": 0.2},
-                    "yaw_rms": {"mean": 1.0}},
+                    "yaw_rms": {"mean": 1.0}, "nav_valid": {"min": int(gnss), "max": int(gnss)}},
     }
     if not gnss:
         for name in ("gnss_position", "gnss_velocity"):
@@ -68,12 +68,26 @@ class Verdicts(unittest.TestCase):
             report["figures"]["yaw_rms"]["mean"] = 12.0
             self.assertEqual(judge.judge(report)["verdict"], "FAIL", case)
 
-    def test_degraded_mode_allows_pessimism_not_overconfidence(self):
-        report = good_report("12")
+    def test_an_outage_allows_pessimism_not_overconfidence(self):
+        report = good_report("11-outage")
         for block in BLOCKS:
             report["consistency"][block].update(in_band=0.1, below=0.9, above=0.0)
         self.assertEqual(judge.judge(report)["verdict"], "PASS")
         report["consistency"]["tilt"]["above"] = 0.5
+        self.assertEqual(judge.judge(report)["verdict"], "FAIL")
+
+    def test_an_outage_needs_a_valid_estimate_in_every_run(self):
+        report = good_report("11-outage")
+        report["figures"]["nav_valid"]["min"] = 0
+        self.assertEqual(judge.judge(report)["verdict"], "FAIL")
+
+    def test_case_12_fails_only_when_a_lost_estimate_is_called_valid(self):
+        report = good_report("12")
+        report["figures"]["tilt_rms"]["mean"] = 13.0
+        for block in BLOCKS:
+            report["consistency"][block].update(in_band=0.0, below=0.0, above=1.0)
+        self.assertEqual(judge.judge(report)["verdict"], "PASS")
+        report["figures"]["nav_valid"]["max"] = 1
         self.assertEqual(judge.judge(report)["verdict"], "FAIL")
 
     def test_a_fix_on_case_12_fails_it(self):

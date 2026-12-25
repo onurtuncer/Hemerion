@@ -250,12 +250,17 @@ inline void write_gnc_summary(const ecos::simulation& sim, const std::filesystem
                                   "updates_applied",
                                   "updates_rejected",
                                   "updates_too_old",
-                                  "rewinds" })
+                                  "rewinds",
+                                  "nav_valid" })
   {
     summary << name << '=' << count("gnc::" + name) << '\n';
   }
-  for (const std::string name :
-       { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro", "nis_mean_mag" })
+  for (const std::string name : { "nav_valid_since_s",
+                                  "gnss_delay_max_s",
+                                  "nis_mean_gnss_position",
+                                  "nis_mean_gnss_velocity",
+                                  "nis_mean_baro",
+                                  "nis_mean_mag" })
   {
     summary << name << '=' << real("gnc::" + name) << '\n';
   }
@@ -264,6 +269,11 @@ inline void write_gnc_summary(const ecos::simulation& sim, const std::filesystem
             << " updates applied, " << count("gnc::updates_rejected") << " refused, " << count("gnc::updates_too_old")
             << " too old, " << count("gnc::rewinds") << " by rewind (latest by " << real("gnc::gnss_delay_max_s")
             << " s)\n"
+            << "[cosim] gnc: estimate "
+            << (count("gnc::nav_valid") != 0 ?
+                    "valid from t = " + std::to_string(real("gnc::nav_valid_since_s")) + " s" :
+                    std::string("NEVER VALID: GNSS has not aligned the filter, do not use its attitude"))
+            << "\n"
             << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
             << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro")
             << " (1), magnetometer " << real("gnc::nis_mean_mag") << " (3, " << count("gnc::mag_samples")

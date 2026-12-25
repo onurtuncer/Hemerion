@@ -137,6 +137,21 @@ Initial sigmas
      - 2
      - Magnetometer bias. The hosts set 0.3 after a calibration.
 
+Alignment
+---------
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 14 52
+
+   * - Parameter
+     - Default
+     - Meaning
+   * - ``alignment_time_s``
+     - 30
+     - GNSS-aided time after which ``nav_valid`` becomes 1. A gap between fixes counts as 1 s at most. 0: at the
+       first fix.
+
 Innovation gate
 ---------------
 
@@ -289,6 +304,11 @@ Counters and diagnostics
      - Measurements older than the 2.55 s window.
    * - ``rewinds``
      - Late measurements applied by rewind and replay.
+   * - ``nav_valid``
+     - 1 once GNSS has aided the filter for ``alignment_time_s``; stays 1 when GNSS is lost later. While 0, do not
+       use the estimate.
+   * - ``nav_valid_since_s``
+     - Simulation time at which ``nav_valid`` became 1; −1 before.
    * - ``unhealthy_gnss_position``, ``unhealthy_gnss_velocity``, ``unhealthy_baro``, ``unhealthy_mag``
      - 1 while the sensor is gated over and over.
    * - ``nis_mean_gnss_position``, ``nis_mean_gnss_velocity``, ``nis_mean_mag``

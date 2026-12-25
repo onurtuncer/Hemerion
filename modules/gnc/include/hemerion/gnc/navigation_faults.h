@@ -27,6 +27,9 @@ inline constexpr std::uint16_t kFaultGnssPositionUnhealthy = 0x0201;
 inline constexpr std::uint16_t kFaultGnssVelocityUnhealthy = 0x0202;
 inline constexpr std::uint16_t kFaultBarometerUnhealthy = 0x0203;
 inline constexpr std::uint16_t kFaultMagnetometerUnhealthy = 0x0204;
+/// The estimate is not valid: the filter has not been aligned by GNSS (NavigationValidity). Critical, because nothing
+/// may fly on it.
+inline constexpr std::uint16_t kFaultNavigationNotValid = 0x0205;
 
 /// The fault code of a sensor.
 [[nodiscard]] constexpr std::uint16_t navigationFaultCode(MeasurementKind kind)
@@ -45,7 +48,7 @@ inline constexpr std::uint16_t kFaultMagnetometerUnhealthy = 0x0204;
   return 0;
 }
 
-/// Register the codes, as warnings. Call once at start-up.
+/// Register the codes: the sensors' as warnings, "not valid" as critical. Call once at start-up.
 [[nodiscard]] inline fault::FaultRegistryError registerNavigationFaults(fault::FaultRegistry& registry)
 {
   for (std::size_t k = 0; k < kSensorCount; ++k)
@@ -55,11 +58,11 @@ inline constexpr std::uint16_t kFaultMagnetometerUnhealthy = 0x0204;
     if (e != fault::FaultRegistryError::kNone)
       return e;
   }
-  return fault::FaultRegistryError::kNone;
+  return registry.register_code(kFaultNavigationNotValid, fault::FaultSeverity::kCritical);
 }
 
-/// Raise the code of every unhealthy sensor and clear the others. Call after the measurements of a step have been
-/// handed to the filter.
+/// Raise the code of every unhealthy sensor, and "not valid" while the estimate is not; clear the others. Call after
+/// the measurements of a step have been handed to the filter.
 template <std::size_t kHistory, std::size_t kMeasurements, std::size_t kApplied>
 inline void updateNavigationFaults(const NavigationFilter<kHistory, kMeasurements, kApplied>& filter,
                                    fault::FaultRegistry& registry)
@@ -73,6 +76,10 @@ inline void updateNavigationFaults(const NavigationFilter<kHistory, kMeasurement
     else
       (void)registry.clear(navigationFaultCode(kind));
   }
+  if (filter.validity() == NavigationValidity::kValid)
+    (void)registry.clear(kFaultNavigationNotValid);
+  else
+    (void)registry.raise(kFaultNavigationNotValid);
 }
 
 }  // namespace hemerion::gnc

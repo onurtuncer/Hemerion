@@ -44,6 +44,7 @@
 /// update itself refuses it (non-finite input, non-positive innovation covariance).
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -103,6 +104,22 @@ struct SensorHealth
   bool unhealthy = false;
 };
 
+/// Whether the estimate may be used. The filter's sigmas are not enough to tell: before GNSS has aligned it, tilt and
+/// gyro bias are unknown, and barometer updates then make it confident of a wrong attitude
+/// (doc/explanation/gnc_navigation.rst, "Without a fix from the start").
+enum class NavigationValidity : std::uint8_t
+{
+  kNotStarted,  ///< the filter has not been initialised
+  kAligning,    ///< not aligned by GNSS yet: do not fly on the estimate
+  kValid,       ///< aligned: stays so when GNSS is lost, the sigmas then grow
+};
+
+/// GNSS-aided time that aligns the filter, from flights that lost GNSS after different times.
+inline constexpr double kDefaultAlignmentTime_s = 30.0;
+
+/// Longest gap between GNSS positions that still counts as aided time.
+inline constexpr double kLongestAidedGap_s = 1.0;
+
 /// What became of a measurement handed to the filter.
 enum class FusionStatus : std::uint8_t
 {
@@ -159,6 +176,8 @@ public:
     measurements_.clear();
     applied_.clear();
     replaying_ = false;
+    aidedTime_s_ = 0.0;
+    hasFix_ = false;
     counters_ = {};
     frame_ = frame;
     Node first;
@@ -187,6 +206,23 @@ public:
     replayBudget_ = intervals;
     return true;
   }
+  /// Aided time that makes the estimate valid; 0 is the first fix. Refused (false) when negative or not finite.
+  bool setAlignmentTime(double required_s)
+  {
+    if (!(required_s >= 0.0) || !std::isfinite(required_s))
+      return false;
+    alignmentTime_s_ = required_s;
+    return true;
+  }
+  /// Time spanned by the GNSS positions applied so far; a longer gap than kLongestAidedGap_s counts as that much.
+  [[nodiscard]] double aidedTime() const { return aidedTime_s_; }
+  [[nodiscard]] NavigationValidity validity() const
+  {
+    if (nodes_.empty())
+      return NavigationValidity::kNotStarted;
+    return hasFix_ && aidedTime_s_ >= alignmentTime_s_ ? NavigationValidity::kValid : NavigationValidity::kAligning;
+  }
+
   /// True while a spread replay has not caught up: filter() does not yet hold the late measurements.
   [[nodiscard]] bool replaying() const { return replaying_; }
 
@@ -470,7 +506,11 @@ private:
       return;
     m.reported = true;
     if (r.applied)
+    {
       ++counters_.measurementsApplied;
+      if (m.kind == MeasurementKind::kGnssPosition)
+        countAidedTime(m.t_s);
+    }
     else if (r.gated)
       ++counters_.measurementsGated;
     else
@@ -488,6 +528,15 @@ private:
       u.replayedIntervals = m.replayedIntervals;
       applied_.push_back(u);
     }
+  }
+
+  void countAidedTime(double t_s)
+  {
+    if (hasFix_ && t_s > lastFix_s_)
+      aidedTime_s_ += std::fmin(t_s - lastFix_s_, kLongestAidedGap_s);
+    if (!hasFix_ || t_s > lastFix_s_)
+      lastFix_s_ = t_s;
+    hasFix_ = true;
   }
 
   /// Forget measurements the oldest snapshot is already past: no rewind can reach them. Nor does a spread
@@ -509,6 +558,10 @@ private:
   NavigationCounters counters_;
   std::uint32_t nextSequence_ = 0;
   std::uint32_t replayBudget_ = 0;  ///< intervals per addImu(); 0: replay at once
+  double alignmentTime_s_ = kDefaultAlignmentTime_s;
+  double aidedTime_s_ = 0.0;
+  double lastFix_s_ = 0.0;
+  bool hasFix_ = false;
   bool replaying_ = false;
   Node replay_;  ///< the second filter of a spread replay, and the IMU sample it has reached
 };

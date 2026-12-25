@@ -112,6 +112,12 @@ class Run:
         return int(self.sidecar.get("seed", self.meta.get("seed", 0)))
 
     @property
+    def case(self) -> str:
+        """The check-case, "-outage" added when the flight lost GNSS on purpose (--gps-outage)."""
+        case = str(self.sidecar.get("check_case", self.meta.get("case", "")))
+        return case + "-outage" if "gps_outage_start_s" in self.sidecar and not case.endswith("-outage") else case
+
+    @property
     def ok(self) -> bool:
         return self.meta.get("exit_code") == 0 and self.errors is not None
 
@@ -163,11 +169,11 @@ def main() -> int:
     common = keys[0]
     for k in keys[1:]:
         common = np.intersect1d(common, k)
-    cases = sorted({str(r.sidecar.get("check_case", r.meta.get("case", ""))) for r in runs})
+    cases = sorted({r.case for r in runs})
 
     rows: list[dict[str, object]] = []
     for run in runs:
-        row: dict[str, object] = {"seed": run.seed, "case": run.sidecar.get("check_case", run.meta.get("case", "")),
+        row: dict[str, object] = {"seed": run.seed, "case": run.case,
                                   "exit": run.meta.get("exit_code"), "wall_s": run.meta.get("wall_s")}
         if run.errors is not None:
             keep = run.window(from_s)
@@ -183,7 +189,7 @@ def main() -> int:
         for name, key, _, _ in NIS:
             if key in run.summary:
                 row[f"nis_{name}"] = float(run.summary[key])
-        for key in ("gnss_fixes", "baro_samples", "updates_rejected", "updates_too_old", "rewinds"):
+        for key in ("gnss_fixes", "baro_samples", "updates_rejected", "updates_too_old", "rewinds", "nav_valid"):
             if key in run.summary:
                 row[key] = int(run.summary[key])
         rows.append(row)
@@ -253,7 +259,8 @@ def main() -> int:
               for stat, label, unit in (("rms", "rms", unit_name), ("final", "final", unit_name),
                                         ("z_rms", "z rms", ""), ("nees", "NEES", ""))]
     labels += [(f"nis_{name}", f"NIS {name}") for name, _, _, _ in NIS]
-    labels += [("updates_too_old", "updates too old"), ("rewinds", "rewinds")]
+    labels += [("updates_too_old", "updates too old"), ("rewinds", "rewinds"),
+               ("nav_valid", "estimate declared valid (1) or not (0)")]
     for key, label in labels:
         if key in figures:
             f = figures[key]
