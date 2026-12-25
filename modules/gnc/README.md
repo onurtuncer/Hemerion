@@ -1,8 +1,9 @@
 # modules/gnc/
 
 > **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
-> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss-mag19`, hash `0x2a3fc7a1274420d5`, delivered 2026-12-24 from
-> the branch of Aetherion PR #183, with CppADCodeGen 2.5.0; to be delivered again from its merge commit) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
+> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss-mag19`, hash `0x2a3fc7a1274420d5`, delivered 2026-12-25 from
+> Aetherion `ea14856e`, the merge commit of its PR #183, with CppADCodeGen 2.5.0) plus the hand-written square-root
+> skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
 > gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
 > values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and

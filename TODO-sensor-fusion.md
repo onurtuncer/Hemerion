@@ -783,8 +783,10 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       magnetometer task.
 - [ ] Magnetometer, still open: on by default or not; `f16_flight_computer
       --nav-config` does not fuse it; drawn hard iron as a truth
-      column, for the bias ANEES; re-deliver the generated C from the merge
-      commit of Aetherion PR #183.
+      column, for the bias ANEES.
+- [x] Generated C re-delivered from `ea14856e`, the merge commit of Aetherion
+      PR #183 (2026-12-25). Only the generator-commit line changed; the golden
+      vectors are byte-identical.
 - [ ] IMU scale and misalignment errors are not in the filter. In the 4 g turns
       0.2 % and 1 mrad raise the velocity error from 0.035 to 0.149 m/s rms.
 - [ ] Innovation gating and sensor health, through `modules/fault`.
