@@ -75,10 +75,16 @@ Not built:
       and yaw is consistent. This closes the case-11 overconfidence of the
       first batch, and supersedes "S in float32" (2026-12-03).
       `doc/explanation/gnc_navigation.rst`, "250 Hz and float32".
-- [ ] Tilt is conservative at 250 Hz (ANEES 0.95 against 2, below the band).
-- [ ] Record the 50-seed step-10 campaign again at 250 Hz
-      (`step10-monte-carlo.yml`). Twenty seeds of case 11 are in
-      `doc/explanation/gnc_navigation.rst`.
+- [ ] Tilt is conservative at 250 Hz on case 11 only: ANEES 1.05 +- 0.14 against
+      2 over 50 seeds; 1.86 on 13.3 and 2.31 on 13.4, inside the band
+      (2026-12-25). Cause unknown.
+- [x] The 50-seed step-10 campaign again at 250 Hz (2026-12-25, run
+      51759571786): cases 11, 12, 13.3, 13.4, 200 of 200 flights. Position,
+      velocity and GNSS NIS consistent wherever there is GNSS; case 12
+      diverges. `doc/explanation/gnc_navigation.rst`, "Fifty seeds at 250 Hz";
+      per seed in `results/sensor-fusion/step10/`.
+- [ ] Read that run's `judge_navigation.py` verdict (from 10 s on, share of
+      samples in the band) from its `step10-summary` artifact.
 - [ ] Aetherion: golden vectors at 250 Hz. The delivered ones are one second
       of a synthetic trajectory at 100 Hz. They still test the arithmetic.
 
@@ -798,6 +804,9 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       values, not tuned ones), nothing enables the gate in the Monte Carlo
       workflow, and case 12 has not been flown with it. Unit tests
       (`gnc.navigation_filter`, `testGate`) have not run anywhere yet.
+      A NIS gate alone will not save case 12: 46 of 50 seeds have a mean
+      barometer NIS of 0.43 to 1.1 and still diverge (2026-12-25). Use the
+      sensor's rated range as well.
 - [ ] Alignment and in-air reinitialisation. Heading initialisation must not
       use GNSS course (2.28 degrees from yaw in a 10 m/s crosswind).
 - [ ] Innovation telemetry to the ground station.

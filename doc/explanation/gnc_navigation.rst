@@ -342,8 +342,8 @@ two overconfident quantities (:ref:`gnc_rate_250`):
 * The barometer NIS of 0.115 on case 11 is the conservative baro noise already
   seen in the 20 s run.
 
-Judging these, and tuning against them (Aetherion's step 7), is the next item
-of step 10.
+NIS 91 is a mean that a few seeds carry. :ref:`gnc_fifty_seeds_250` has the
+median, and what it means for gating.
 
 .. _gnc_rate_250:
 
@@ -422,13 +422,109 @@ What the numbers show:
 * The two rates now perform the same. In double, 250 Hz costs accuracy
   nothing and gains none on this nearly straight flight.
 * Tilt at 250 Hz is conservative: its ANEES lies below the band. The cause has
-  not been studied.
+  not been studied. Fifty seeds of four cases show it on this flight only
+  (:ref:`gnc_fifty_seeds_250`).
 * The barometer NIS is still 0.11 against 1.
 
 Double costs memory: a snapshot of the 16-state filter is 2.4 KB instead of 1.3 KB. The STM32H743 has
 a double-precision FPU, and the generated code was double already. See
 :ref:`gnc_target_timing` for the time per step. ``gnc.replay_equivalence`` and
 ``gnc.conversions`` now have tolerances that a float32 filter fails.
+
+.. _gnc_fifty_seeds_250:
+
+Fifty seeds at 250 Hz
+~~~~~~~~~~~~~~~~~~~~~
+
+The whole campaign was flown again on 2026-12-25 (run 51759571786): cases 11,
+12, 13.3 and 13.4, seeds 1 to 50, W20 8 m/s, Aetherion 0.21.0, without the
+magnetometer. All 200 flights completed. Figures are means over the seeds, over
+the second half of each flight; NIS is over the whole flight. ANEES has its 95 %
+band for 50 runs beside it:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 18 16 16
+
+   * - Quantity
+     - Case 11
+     - Case 12 (no GNSS)
+     - Case 13.3
+     - Case 13.4
+   * - ANEES position (2.36 to 3.72)
+     - 2.82
+     - 9.2e3
+     - 2.78
+     - 2.77
+   * - ANEES velocity (2.36 to 3.72)
+     - 2.82
+     - 5.8e4
+     - 2.89
+     - 2.89
+   * - ANEES tilt (1.48 to 2.59)
+     - 1.05
+     - 1.6e6
+     - 1.86
+     - 2.31
+   * - ANEES yaw (0.65 to 1.43)
+     - 0.96
+     - 426
+     - 0.60
+     - 0.69
+   * - NIS, GNSS position / velocity (3)
+     - 3.00 / 2.98
+     - no fix
+     - 3.00 / 2.98
+     - 3.00 / 2.98
+   * - NIS, barometer (1), mean / median
+     - 0.11 / 0.11
+     - 93 / 0.45
+     - 0.11 / 0.11
+     - 0.11 / 0.11
+   * - Position error rms
+     - 0.20 m
+     - 20 km (median 4.3 km)
+     - 0.20 m
+     - 0.20 m
+   * - Velocity error rms
+     - 0.022 m/s
+     - 198 m/s (median 60)
+     - 0.023 m/s
+     - 0.023 m/s
+   * - Tilt error rms
+     - 0.21°
+     - 13° (median 4.0°)
+     - 0.16°
+     - 0.17°
+   * - Yaw error rms (largest seed)
+     - 1.5° (4.8°)
+     - 33° (118°)
+     - 0.44° (1.3°)
+     - 0.44° (0.95°)
+
+* **Position and velocity are consistent** in every case with GNSS. The
+  overconfident position of the first batch does not come back in 50 seeds.
+* **Tilt is conservative on the straight flight only.** Case 11 gives 1.05 with
+  a standard error of 0.14, well below the 2 of a consistent filter. With a turn
+  (13.3) or a side-step (13.4) it is inside the band. Its cause is still not
+  known, and it is the safe direction.
+* **Yaw is honest on average, but not on every seed of case 11.** Seeds 9 and 48
+  are wrong by 4.8° and 4.4° at 3.1 and 2.3 sigma. A turn removes these: no seed
+  of 13.3 or 13.4 is above 1.4°. On 13.3 the yaw sigma is slightly too large.
+* **Case 12 still diverges,** in double and at 250 Hz too: tilt is
+  overconfident in every seed, and the smallest position error is 266 m. This
+  case fails its consistency criterion whatever the first half shows.
+* **The barometer's NIS does not show case 12's error.** Its mean of 93 comes
+  from 4 seeds of 50. The other 46 have 0.43 to 1.1, no more than a healthy
+  sensor, while their median position error is still 4.1 km. A gate on the
+  barometer's NIS would therefore leave most of these flights as they are. They
+  need the sensor's rated range (``conversions_out_of_rating``) or a sigma that
+  grows honestly without GNSS.
+
+These are second-half means. ``judge_navigation.py`` instead asks which share of
+the samples from 10 s on is inside the band; its verdict is in the run's
+``step10-summary`` artifact and is not reported here. The figures per seed are in
+``results/sensor-fusion/step10/``.
 
 .. _gnc_target_timing:
 
