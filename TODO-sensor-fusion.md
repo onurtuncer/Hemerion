@@ -820,9 +820,14 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       ANEES tilt 21 after 10 s, 2.5 after 20 s, 1.8 after 30 s (9 seeds each).
       `--gps-outage` in both F-16 hosts, `11-outage` in the batch and the
       judge; case 12 passes when it is never called valid.
-- [ ] Act on it: `--feedback nav` and the flight computer fly on the estimate
-      whether it is valid or not.
-- [ ] Fly the 50-seed batch with `11-outage` once, for its record.
+- [x] The autopilot acts on it (2026-12-25): `--feedback nav` flies on the truth
+      until the estimate is valid, then changes over without a step.
+      `--command-delay` flies the manoeuvres after that: 20 of 20 flights in
+      tolerance with the magnetometer, 18 of 20 without.
+      `doc/explanation/gnc_navigation.rst`, "Changing over to the estimate".
+      `--feedback-from start` is the old behaviour.
+- [x] The 50-seed `11-outage` batch (2026-12-25): PASS, 74.6 m and 0.27 deg of
+      tilt rms from 10 s on. `results/sensor-fusion/step10/2026-12-25-outage/`.
 - [ ] Alignment and in-air reinitialisation. Heading initialisation must not
       use GNSS course (2.28 degrees from yaw in a 10 m/s crosswind).
 - [ ] Innovation telemetry to the ground station.

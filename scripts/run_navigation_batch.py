@@ -91,6 +91,10 @@ def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
         command += ["--gps-latency", f"{args.gps_latency:g}"]
     if args.feedback is not None:
         command += ["--feedback", args.feedback]
+    if args.feedback_from is not None:
+        command += ["--feedback-from", args.feedback_from]
+    if args.command_delay is not None:
+        command += ["--command-delay", f"{args.command_delay:g}"]
     if args.gnc_mag is not None:
         command += ["--gnc-mag", f"{args.gnc_mag:g}"]
     if args.mag_soft_iron is not None:
@@ -140,6 +144,9 @@ def main() -> int:
     parser.add_argument("--turbulence", type=float, default=8.0,
                         help="MIL-F-8785C W20 [m/s], 0 for calm air (default 8, as step 7's batch)")
     parser.add_argument("--gps-latency", type=float, help="receiver latency [s], passed to the host")
+    parser.add_argument("--feedback-from", choices=("valid", "start"),
+                        help="13.x with --feedback nav: since when the autopilot flies on the estimate, passed to the host")
+    parser.add_argument("--command-delay", type=float, help="13.x: the manoeuvre this much later [s], passed to the host")
     parser.add_argument("--feedback", choices=("truth", "nav", "nav-inertial"),
                         help="what the autopilot flies on, passed to its host (cases 13.x)")
     parser.add_argument("--gnc-replay", type=int, help="replay budget for late fixes, passed to the host (0: at once)")
