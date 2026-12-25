@@ -333,17 +333,15 @@ two overconfident quantities (:ref:`gnc_rate_250`):
   1.8\times10^{-5}` rad/s of tilt rate, which leaks gravity into horizontal
   position over the window. The wander is as large in calm air, so turbulence
   is not the cause.
-* **Case 12 diverges.** At Mach 2 and 30 000 ft the BMP390 is below its rated
-  floor (``conversions_out_of_rating`` counts every sample), and with no GNSS
-  fix the filter takes its readings at face value: barometer NIS 91 against 1.
-  Rejecting them is innovation gating and sensor health (step 11). Without it,
-  the vertical channel and then attitude are pulled away. In the first 30 s the
-  filter is still conservative (position z rms 0.16).
+* **Case 12 diverges.** With no GNSS fix the estimate drifts away under a small
+  sigma. This was first blamed on the BMP390 working below its rated floor. That
+  was wrong: see :ref:`gnc_never_fixed`. In the first 30 s the filter is still
+  conservative (position z rms 0.16).
 * The barometer NIS of 0.115 on case 11 is the conservative baro noise already
   seen in the 20 s run.
 
-Judging these, and tuning against them (Aetherion's step 7), is the next item
-of step 10.
+NIS 91 is a mean that a few seeds carry. :ref:`gnc_fifty_seeds_250` has the
+median, and what it means for gating.
 
 .. _gnc_rate_250:
 
@@ -422,13 +420,177 @@ What the numbers show:
 * The two rates now perform the same. In double, 250 Hz costs accuracy
   nothing and gains none on this nearly straight flight.
 * Tilt at 250 Hz is conservative: its ANEES lies below the band. The cause has
-  not been studied.
+  not been studied. Fifty seeds of four cases show it on this flight only
+  (:ref:`gnc_fifty_seeds_250`).
 * The barometer NIS is still 0.11 against 1.
 
 Double costs memory: a snapshot of the 16-state filter is 2.4 KB instead of 1.3 KB. The STM32H743 has
 a double-precision FPU, and the generated code was double already. See
 :ref:`gnc_target_timing` for the time per step. ``gnc.replay_equivalence`` and
 ``gnc.conversions`` now have tolerances that a float32 filter fails.
+
+.. _gnc_fifty_seeds_250:
+
+Fifty seeds at 250 Hz
+~~~~~~~~~~~~~~~~~~~~~
+
+The whole campaign was flown again on 2026-12-25 (run 51759571786): cases 11,
+12, 13.3 and 13.4, seeds 1 to 50, W20 8 m/s, Aetherion 0.21.0, without the
+magnetometer. All 200 flights completed. Figures are means over the seeds, over
+the second half of each flight; NIS is over the whole flight. ANEES has its 95 %
+band for 50 runs beside it:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 18 16 16
+
+   * - Quantity
+     - Case 11
+     - Case 12 (no GNSS)
+     - Case 13.3
+     - Case 13.4
+   * - ANEES position (2.36 to 3.72)
+     - 2.82
+     - 9.2e3
+     - 2.78
+     - 2.77
+   * - ANEES velocity (2.36 to 3.72)
+     - 2.82
+     - 5.8e4
+     - 2.89
+     - 2.89
+   * - ANEES tilt (1.48 to 2.59)
+     - 1.05
+     - 1.6e6
+     - 1.86
+     - 2.31
+   * - ANEES yaw (0.65 to 1.43)
+     - 0.96
+     - 426
+     - 0.60
+     - 0.69
+   * - NIS, GNSS position / velocity (3)
+     - 3.00 / 2.98
+     - no fix
+     - 3.00 / 2.98
+     - 3.00 / 2.98
+   * - NIS, barometer (1), mean / median
+     - 0.11 / 0.11
+     - 93 / 0.45
+     - 0.11 / 0.11
+     - 0.11 / 0.11
+   * - Position error rms
+     - 0.20 m
+     - 20 km (median 4.3 km)
+     - 0.20 m
+     - 0.20 m
+   * - Velocity error rms
+     - 0.022 m/s
+     - 198 m/s (median 60)
+     - 0.023 m/s
+     - 0.023 m/s
+   * - Tilt error rms
+     - 0.21°
+     - 13° (median 4.0°)
+     - 0.16°
+     - 0.17°
+   * - Yaw error rms (largest seed)
+     - 1.5° (4.8°)
+     - 33° (118°)
+     - 0.44° (1.3°)
+     - 0.44° (0.95°)
+
+* **Position and velocity are consistent** in every case with GNSS. The
+  overconfident position of the first batch does not come back in 50 seeds.
+* **Tilt is conservative on the straight flight only.** Case 11 gives 1.05 with
+  a standard error of 0.14, well below the 2 of a consistent filter. With a turn
+  (13.3) or a side-step (13.4) it is inside the band. Its cause is still not
+  known, and it is the safe direction.
+* **Yaw is honest on average, but not on every seed of case 11.** Seeds 9 and 48
+  are wrong by 4.8° and 4.4° at 3.1 and 2.3 sigma. A turn removes these: no seed
+  of 13.3 or 13.4 is above 1.4°. On 13.3 the yaw sigma is slightly too large.
+* **Case 12 still diverges,** in double and at 250 Hz too: tilt is
+  overconfident in every seed, and the smallest position error is 266 m. This
+  case fails its consistency criterion whatever the first half shows.
+* **The barometer's NIS does not show case 12's error.** Its mean of 93 comes
+  from 4 seeds of 50. The other 46 have 0.43 to 1.1, no more than a healthy
+  sensor, while their median position error is still 4.1 km. A gate on the
+  barometer's NIS would therefore leave most of these flights as they are.
+  :ref:`gnc_never_fixed` has the cause.
+
+These are second-half means. ``judge_navigation.py`` instead asks which share of
+the samples from 10 s on is inside the band; its verdict is in the run's
+``step10-summary`` artifact and is not reported here. The figures per seed are in
+``results/sensor-fusion/step10/``.
+
+.. _gnc_never_fixed:
+
+Without a fix from the start
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Case 12 never has GNSS: the receiver's platform limit stops it at 610 m/s. Why
+the filter then grows sure of a wrong answer was tested on 2026-12-25 by changing
+one thing at a time. Error and sigma are at 200 s; ANEES is over 100 s to 200 s,
+2 for a consistent tilt:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 12 21 21
+
+   * - Flight
+     - Seeds
+     - Tilt error / sigma, seed 20
+     - ANEES tilt, mean
+   * - Case 12 as it is
+     - 50
+     - 2.6° / 0.36°
+     - 1.6e6
+   * - Case 12, barometer ignored
+     - 2
+     - 17° / 23°
+     - 0.3
+   * - Case 11 without GNSS
+     - 3
+     - 4.4° / 0.12°
+     - 4e5
+   * - The same, gyro bias 1e-5 rad/s, attitude sigma 0.006°
+     - 3
+     - 0.32° / 0.13°
+     - 5.3
+   * - Case 11, GNSS for 60 s, then none
+     - 11
+     - 0.15° / 0.33°
+     - 0.9
+
+* **The barometer's rating is not the cause.** Case 11 flies at 10 000 ft, well
+  inside it, and diverges as badly. The BMP390 model also does not degrade
+  outside its rating, it only counts the conversions. With the fix restored
+  (``--dyn-model -1``, 2 seeds) case 12 is consistent in position and tilt, and
+  the barometer's NIS is the same 0.45.
+* **The barometer update is.** Without it the filter is honest to the end,
+  with a sigma that grows to 23°. With it the tilt sigma shrinks to a few tenths of
+  a degree, though a barometer measures no tilt.
+* **It needs a large tilt error.** The gyro's turn-on bias is unknown (2e-3 rad/s
+  sigma in the filter), so without GNSS the tilt reaches degrees within a minute.
+  The smaller the tilt, the smaller the overconfidence. This points to the
+  filter's linearisation. A tilt :math:`\theta` lowers the vertical specific force
+  by about :math:`g\theta^2/2`, 0.02 m/s² at 3.5°, which no linear term
+  describes. The filter reads the height drift as information on tilt and gyro
+  bias instead. That explanation fits all the runs; it has not been isolated.
+* **An outage is a different matter.** After 60 s of GNSS the gyro bias and tilt
+  are known, and the filter stays consistent for the next 140 s. The horizontal
+  error at the end is 218 m in the median and 509 m at worst over 11 seeds, the
+  height error 2.7 m and 5 m. One seed is overconfident in position (ANEES 12
+  against 3).
+
+Two remedies were tried and neither is enough. A larger barometer bias walk (5 or
+20 m/√s instead of 0.05) stops the divergence but leaves tilt overconfident:
+NEES 7 to 34 at 200 s over three seeds. Letting the barometer correct only the vertical states
+and not the tilt (a Schmidt update, one seed) keeps tilt honest, but the height
+error reaches hundreds of metres.
+
+The settings of rows 4 and 5, and the remedies, were set through temporary hooks
+that are not in the repository.
 
 .. _gnc_target_timing:
 
