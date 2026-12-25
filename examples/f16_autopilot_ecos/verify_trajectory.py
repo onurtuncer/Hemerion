@@ -41,6 +41,9 @@ stepping estimate, oscillates from stop to stop while the aircraft, which
 hardly has time to answer, still passes every check above. The runs at the old
 0.01 s step did: 70 % of the time at the stops, and all bounds met.
 
+A run with ``--command-delay`` (its sidecar says so) is judged that much later. It
+cannot be compared with the references, which manoeuvre on time.
+
 KEAS is computed from the truth log's vt and rho with the standalone's own
 constants (rho_SL = 1.225 kg/m^3, kt = 0.5144444 m/s), so the figure judged
 here is the figure the controller was commanded in.
@@ -256,7 +259,18 @@ def compare_to_envelope(truth: Track, references: list[Track], sample_times: lis
     return failures
 
 
-def check_response(truth: Track, case: str) -> int:
+def command_delay_s(truth_csv: Path) -> float:
+    """--command-delay of the run, from the sidecar beside its truth log; 0 for a run from before the option."""
+    config = truth_csv.with_suffix(".config")
+    if config.is_file():
+        for line in config.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "command_delay_s":
+                return float(value)
+    return 0.0
+
+
+def check_response(truth: Track, case: str, delay_s: float = 0.0) -> int:
     """Assert the commanded response actually happened. Returns failures."""
     print(f"\ncommanded response, case {case}:")
     failures = 0
@@ -307,7 +321,7 @@ def check_response(truth: Track, case: str) -> int:
         # that the flat-earth deviation formula itself drifts (sim_05 reads
         # 1817 ft at 239.9 s) and a longer run would be judged on the
         # formula's error, not the aircraft's.
-        judge_time = min(60.0, end)
+        judge_time = min(60.0 + delay_s, end)
         latdev = truth.lateral_deviation_ft(judge_time)
         judge(f"lateral deviation at t={judge_time:.0f} s [ft]", latdev, 2000.0 - 150.0, 2000.0 + 150.0)
         judge("held course [deg]", final_yaw, 44.0, 46.0)
@@ -342,7 +356,12 @@ def main() -> int:
     end = truth.time[-1]
     sample_times = [round(5.0 * i, 1) for i in range(0, int(end / 5.0) + 1)]
 
-    failures = check_response(truth, args.case)
+    delay_s = command_delay_s(args.truth)
+    if delay_s > 0.0:
+        print(f"the manoeuvre was commanded {delay_s:g} s late (--command-delay)")
+        if args.reference:
+            raise SystemExit("error: the references manoeuvre on time; compare a run without --command-delay")
+    failures = check_response(truth, args.case, delay_s)
     if args.reference:
         references = [read_reference(p) for p in args.reference]
         failures += compare_to_envelope(truth, references, sample_times)

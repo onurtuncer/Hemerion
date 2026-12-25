@@ -273,12 +273,14 @@ struct Options
   hemerion::examples::GpsOutageOption gps_outage;  ///< --gps-outage: a scripted loss of the fix
   /// Where the autopilot's fb.* comes from; anything but the plant needs --gnc.
   hemerion::examples::Feedback feedback = hemerion::examples::Feedback::kTruth;
-  double feedback_blend_s = 1.0;   ///< time constant of the blending in nav_feedback.hpp; 0: the raw estimate
-  int gnc_replay = 0;              ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
-  double gnc_mag_sigma_ut = 0.0;   ///< --gnc: magnetometer noise given to the filter; 0 = not driven
-  double mag_hard_iron_ut = -1.0;  ///< 1-sigma per axis of the drawn hard iron; negative = the FMU's default
-  double mag_soft_iron = 0.0;      ///< 1-sigma of the drawn soft-iron matrix elements
-  double mag_calibrate_deg = 0.0;  ///< --gnc-mag: largest tilt of the calibration before the flight; 0 = none
+  bool feedback_from_start = false;  ///< fly on the estimate before it is valid too
+  double command_delay_s = 0.0;      ///< the check-case's manoeuvre this much later
+  double feedback_blend_s = 1.0;     ///< time constant of the blending in nav_feedback.hpp; 0: the raw estimate
+  int gnc_replay = 0;                ///< --gnc: IMU intervals of a late fix re-run per IMU sample; 0 = at once
+  double gnc_mag_sigma_ut = 0.0;     ///< --gnc: magnetometer noise given to the filter; 0 = not driven
+  double mag_hard_iron_ut = -1.0;    ///< 1-sigma per axis of the drawn hard iron; negative = the FMU's default
+  double mag_soft_iron = 0.0;        ///< 1-sigma of the drawn soft-iron matrix elements
+  double mag_calibrate_deg = 0.0;    ///< --gnc-mag: largest tilt of the calibration before the flight; 0 = none
   int seed = 0;
   // Overrides the derived GPS seed, because this page's GPS figures were
   // published against particular values of it.
@@ -413,6 +415,11 @@ void print_usage()
                "  --feedback  what the autopilot flies on: truth (default, the plant), nav (with --gnc: the\n"
                "              estimate and the gyro, with ideal air data) or nav-inertial (the same, with air\n"
                "              data from the estimated velocity, for still air only)\n"
+               "  --feedback-from  with nav feedback: valid (default: the plant's true state until the filter has\n"
+               "              declared its estimate valid, 30 s of GNSS, then the estimate) or start (the estimate\n"
+               "              from t = 0)\n"
+               "  --command-delay  start the check-case's manoeuvre this much later [s] (default 0), to fly it on\n"
+               "              the estimate: all of them come before the estimate is valid\n"
                "  --feedback-blend  with nav feedback: time constant [s] with which the estimate's corrections\n"
                "              reach the autopilot (default 1; 0 = in one step, which saturates the ailerons)\n"
                "  --gnc-replay  with --gnc: re-run a late fix over several steps, at most this many IMU\n"
@@ -474,7 +481,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 40> kValueOptions = { {
+constexpr std::array<ValueOption, 42> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -531,6 +538,23 @@ constexpr std::array<ValueOption, 40> kValueOptions = { {
       } },
     { "--gps-seed", [](Options& o, const char* v) { o.gps_seed = std::stoi(v); } },
     { "--feedback", [](Options& o, const char* v) { o.feedback = hemerion::examples::feedback_from(v); } },
+    { "--feedback-from",
+      [](Options& o, const char* v) {
+        const std::string_view from(v);
+        if (from != "valid" && from != "start")
+        {
+          throw std::invalid_argument("--feedback-from must be valid or start");
+        }
+        o.feedback_from_start = from == "start";
+      } },
+    { "--command-delay",
+      [](Options& o, const char* v) {
+        o.command_delay_s = std::stod(v);
+        if (!(o.command_delay_s >= 0.0))
+        {
+          throw std::invalid_argument("--command-delay must be 0 or more");
+        }
+      } },
     { "--feedback-blend",
       [](Options& o, const char* v) {
         o.feedback_blend_s = std::stod(v);
@@ -766,6 +790,8 @@ void write_run_config(const std::filesystem::path& csv_path,
   const GpsErrorModel& receiver = options.gps_correlated_errors ? kCorrelatedReceiver : kWhiteReceiver;
   out << "feedback=" << hemerion::examples::feedback_name(options.feedback) << "\n";
   out << "feedback_blend_s=" << options.feedback_blend_s << "\n";
+  out << "feedback_from=" << (options.feedback_from_start ? "start" : "valid") << "\n";
+  out << "command_delay_s=" << options.command_delay_s << "\n";
   if (options.gps_outage.set())
   {
     out << "gps_outage_start_s=" << options.gps_outage.start_s << "\n"
@@ -969,7 +995,7 @@ int main(int argc, char** argv)
 
     // ---- the loop: plant state -> autopilot feedback, 1:1 by name ----
     // Or, with --feedback, the GNC FMU's estimate in its place: nav_feedback.hpp.
-    hemerion::examples::connect_plant_feedback(ss, options.feedback);
+    hemerion::examples::connect_plant_feedback(ss, options.feedback, options.feedback_from_start);
 
     // ---- the loop closed: autopilot surfaces -> plant controls ----
     ss.make_connection<double>("ap::ctrl.el_deg", "f16::ctrl.el_deg");
@@ -1164,13 +1190,15 @@ int main(int argc, char** argv)
     std::optional<hemerion::examples::NavFeedback> nav_feedback;
     if (options.feedback != hemerion::examples::Feedback::kTruth)
     {
-      nav_feedback.emplace(*sim, options.feedback, options.step_s, options.feedback_blend_s);
+      nav_feedback.emplace(
+          *sim, options.feedback, options.step_s, options.feedback_blend_s, options.feedback_from_start);
     }
 
     // The command schedule. Written after every step (and once before the
     // first), so the autopilot's step starting at time t sees the commands
     // the standalone's controller sees when its clock reads t.
-    const auto write_commands = [&](double t) {
+    const auto write_commands = [&](double time_s) {
+      const double t = time_s - options.command_delay_s;
       cmd_alt->set_value(t >= ap_case.alt_step_time_s ? ap_case.alt_cmd_ft : options.alt0_ft);
       const double keas_cmd = std::isnan(ap_case.keas_cmd_kt) ?
                                   keas_trim_kt :
@@ -1181,7 +1209,7 @@ int main(int argc, char** argv)
       if (ap_case.lat_step_ft != 0.0)
       {
         // Feedback too: with --feedback nav the aircraft only knows where it thinks it is.
-        const double deviation_ft = nav_feedback && nav_feedback->ready() ?
+        const double deviation_ft = nav_feedback && nav_feedback->on_estimate() ?
                                         deviation_at_ft(nav_feedback->latitude_deg(), nav_feedback->longitude_deg()) :
                                         lateral_deviation_ft();
         lat_offset_ft = deviation_ft - (t >= ap_case.lat_step_time_s ? ap_case.lat_step_ft : 0.0);
@@ -1309,6 +1337,7 @@ int main(int argc, char** argv)
     {
       nav_log.emplace(options.nav_csv_path, *sim);
     }
+    std::optional<double> on_estimate_since_s;
     while (sim->time() < options.stop_s)
     {
       sim->step();
@@ -1324,6 +1353,11 @@ int main(int argc, char** argv)
       if (nav_feedback)
       {
         nav_feedback->write();
+        if (!on_estimate_since_s && nav_feedback->on_estimate())
+        {
+          on_estimate_since_s = sim->time();
+          std::cout << "[cosim] autopilot on the estimate from t = " << *on_estimate_since_s << " s\n";
+        }
         if (!nav_feedback->ready() && sim->time() > 1.0)
         {
           // The aircraft would fly on, on frozen feedback, and the run would look finished.
@@ -1351,6 +1385,11 @@ int main(int argc, char** argv)
       }
       // Sleeps to the same absolute target as always; also notes how late the step already was.
       pacing.pace(sim->time());
+    }
+
+    if (nav_feedback && !on_estimate_since_s)
+    {
+      std::cout << "[cosim] the estimate was never valid: the autopilot flew on the plant's true state throughout\n";
     }
 
     // The BMP390 rating diagnostic, as in the trim example -- informational

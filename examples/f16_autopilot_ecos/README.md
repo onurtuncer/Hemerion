@@ -109,7 +109,8 @@ The figures are from the 0.01 s step used until 2026-12-24.
 By default the autopilot flies on the plant's true state. With the GNC FMU it can fly on the filter instead:
 
 ```
-./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3 --gnc --feedback nav --gps-latency 0.1 --gnc-replay 4
+./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3 --gnc --feedback nav --gnc-mag 0.5 \
+    --command-delay 40 --stop 100 --gps-latency 0.1 --gnc-replay 4
 ```
 
 | Option | Meaning |
@@ -117,6 +118,9 @@ By default the autopilot flies on the plant's true state. With the GNC FMU it ca
 | `--feedback truth` | the plant (default) |
 | `--feedback nav` | estimate and gyro, with ideal air data |
 | `--feedback nav-inertial` | the same, with air data from the estimated velocity; right in still air only |
+| `--feedback-from valid` | with either: fly on the truth until the filter has declared its estimate valid, 30 s of GNSS, then change over (default) |
+| `--feedback-from start` | with either: fly on the estimate from t = 0, as before 2026-12-25 |
+| `--command-delay <s>` | the check-case's manoeuvre this much later; without it, it comes before the estimate is valid |
 | `--feedback-blend <s>` | time constant with which the filter's corrections reach the autopilot (default 1); 0 passes them on in one step and saturates the ailerons |
 
 Results and what follows from them: `doc/explanation/gnc_navigation.rst`, "Flying on the estimate".

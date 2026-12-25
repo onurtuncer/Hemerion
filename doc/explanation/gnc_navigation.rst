@@ -647,8 +647,7 @@ time. From 30 s the filter is consistent on average, so ``alignment_time_s`` is
 * **It stays valid when GNSS is lost.** The sigmas then grow, and they are honest.
 * **It is reported three ways:** ``NavigationFilter::validity()``, the critical
   fault 0x0205 in the ``FaultRegistry``, and ``nav_valid`` of the GNC FMU.
-  Nothing acts on it yet. ``--feedback nav`` flies on the estimate from t = 0,
-  because the host hands the true state over.
+  The autopilot of the co-simulation waits for it: :ref:`gnc_change_over`.
 * **The time is for a turn-on bias of 1e-3 rad/s and near-level flight.** A
   worse gyro, or an attitude that is not handed over, needs its own measurement.
   A gyro bias measured standing still would shorten it; that is part of the
@@ -658,6 +657,27 @@ The Monte Carlo batch judges accordingly. ``11-outage`` is case 11 with GNSS for
 60 s and then none: it must be valid, not overconfident, and within 150 m, 4 m/s
 and 0.5° rms. Those limits are about twice what 11 seeds gave. Case 12 passes when
 its estimate is never called valid.
+
+Fifty seeds of ``11-outage`` pass (2026-12-25, from 10 s on). Every estimate was
+declared valid, and position and velocity are inside their 95 % band for 95 % and
+96 % of the samples. Tilt and yaw are conservative. The errors after 140 s without
+GNSS:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - At 200 s
+     - Median
+     - Largest of 50
+   * - Horizontal position
+     - 177 m
+     - 515 m
+   * - Height
+     - 1.8 m
+     - 6.1 m
+
+The figures per seed are in ``results/sensor-fusion/step10/2026-12-25-outage/``.
 
 .. _gnc_target_timing:
 
@@ -924,8 +944,64 @@ the same flight on the truth:
 * The elevator moves at about 300 °/s rms on any estimate, from the gyro noise.
   A real installation needs a filter on the rates, and that costs delay too.
 
-Not covered: an estimate that starts wrong (it starts from the true state here),
-actuator dynamics, and lost fixes.
+These flights were on the estimate from t = 0 (``--feedback-from start``), because
+the manoeuvres start within 20 s.
+
+Not covered: an estimate that starts wrong (it starts from the true state here)
+and actuator dynamics.
+
+.. _gnc_change_over:
+
+Changing over to the estimate
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Since 2026-12-25 the autopilot does not fly on an estimate that is not valid
+(:ref:`gnc_validity`). With ``--feedback nav`` it flies on the plant's true state
+first and changes over when ``nav_valid`` becomes 1, at 30.1 s. The true state
+stands in for whatever flies a real aircraft while the filter aligns: a pilot, or
+the ground.
+
+* **Before the change** the flight is the one with ``--feedback truth``, to the last
+  digit.
+* **The change is not a step.** The blending starts from the true pose, so the
+  estimate's error comes in with the time constant of 1 s.
+* **It does not change back.** An estimate stays valid when GNSS is lost.
+* **If it never becomes valid,** the aircraft flies on the truth to the end, and the
+  host says so.
+
+All manoeuvres of the check-cases come before 30 s, so they would be flown on the
+truth. ``--command-delay 40`` flies them 40 s later. Calm air, seeds 1 to 5, 100 s
+flights, GNSS throughout unless stated:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 27 27
+
+   * - Flights within the case's tolerances
+     - Without magnetometer
+     - With magnetometer
+   * - 13.1 to 13.4
+     - 18 of 20
+     - 20 of 20
+   * - 13.3, GNSS lost from 35 s on, turn at 55 s
+     - 3 of 5
+     - 5 of 5
+   * - Heading change in the 10 s after the change-over, largest
+     - 1.3°
+     - 0.2°
+   * - Bank in those 10 s, 13.3, largest
+     - 14°
+     - 0.6°
+
+* **Only the heading fails,** as in the flights from t = 0. At the change the
+  autopilot finds the estimate's heading error, a degree or so after 30 s of
+  straight flight, and flies it out as if it were a course error. For that it
+  banks, and in 2 of 5 seeds the ailerons touch their stops, for less than 0.1 s.
+* **In the outage the heading drifts further.** The two failed flights end 3.1° and
+  5.0° off course. Altitude and speed hold in all of them.
+* **With the magnetometer** neither happens. A valid estimate has a good attitude
+  and an honest heading sigma, not a small one. An autopilot that needs the heading
+  needs the magnetometer.
 
 .. _gnc_px4_comparison:
 
