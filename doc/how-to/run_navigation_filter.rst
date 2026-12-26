@@ -45,6 +45,19 @@ sensor FMUs but without a plant:
 It compares no latency, a late fix replayed at once, and a spread replay.
 ``--scale-errors`` adds IMU scale and misalignment errors.
 
+Fly the autopilot on the estimate
+---------------------------------
+
+.. code-block:: bash
+
+   ./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3 --rtf 0 --gnc --feedback nav \
+       --gps-latency 0.1 --gnc-replay 4
+
+Then check the flight, the ailerons included, with
+``examples/f16_autopilot_ecos/verify_trajectory.py --case 13.3``. If the host
+reports that no IMU sample reached the GNC FMU, a killed run has left its buses
+behind: remove ``/dev/shm/hemerion_*``.
+
 Run a Monte Carlo batch
 -----------------------
 

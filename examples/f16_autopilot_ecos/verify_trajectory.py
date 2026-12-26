@@ -35,6 +35,12 @@ The hold quantities are asserted too: a heading case must hold altitude, an
 altitude case must hold heading. That is what makes 13.x a *fusion-grade*
 reference: several quantities are pinned at once.
 
+**Against the actuators** (when the log has the ailerons): the share of the run
+they spend at their +-21.5 deg stops. A loop with too much delay, or fed a
+stepping estimate, oscillates from stop to stop while the aircraft, which
+hardly has time to answer, still passes every check above. The runs at the old
+0.01 s step did: 70 % of the time at the stops, and all bounds met.
+
 KEAS is computed from the truth log's vt and rho with the standalone's own
 constants (rho_SL = 1.225 kg/m^3, kt = 0.5144444 m/s), so the figure judged
 here is the figure the controller was commanded in.
@@ -57,6 +63,9 @@ RHO_SL_KG_M3 = 1.225
 # deviation the controller was fed.
 LATDEV_RADIUS_M = 6371000.0
 
+AILERON_STOP_DEG = 21.4  # the surface stops at 21.5
+AILERON_STOP_SHARE_MAX = 3.0  # [%]; a commanded roll touches the stops for well under 1 % of a run
+
 
 class Track:
     """A trajectory on its own time grid: lat/lon [deg], alt [m], yaw [deg], keas [kt]."""
@@ -69,6 +78,7 @@ class Track:
         self.alt: list[float] = []
         self.yaw: list[float] = []
         self.keas: list[float] = []  # empty when the source carries no density
+        self.aileron: list[float] = []  # [deg]; empty when the source carries none
 
     def __len__(self) -> int:
         return len(self.time)
@@ -123,6 +133,7 @@ def read_truth(path: Path) -> Track:
     c_yaw = _column(header, "f16::out.yaw_rad[real]")
     c_vt = _column(header, "f16::out.vt_m_s[real]")
     c_rho = _column(header, "f16::out.rho_kg_m3[real]")
+    c_aileron = next((name for name in header if name.strip().lower() == "ap::ctrl.ail_deg[real]"), None)
     for row in rows:
         track.time.append(float(row[c_t]))
         track.lat.append(float(row[c_lat]))
@@ -130,6 +141,8 @@ def read_truth(path: Path) -> Track:
         track.alt.append(float(row[c_alt]))
         track.yaw.append(math.degrees(float(row[c_yaw])))
         track.keas.append((float(row[c_vt]) / KT_MPS) * math.sqrt(float(row[c_rho]) / RHO_SL_KG_M3))
+        if c_aileron is not None:
+            track.aileron.append(float(row[c_aileron]))
     return track
 
 
@@ -302,6 +315,11 @@ def check_response(truth: Track, case: str) -> int:
     else:
         print(f"  FAIL: unknown case {case}")
         return 1
+    if truth.aileron:
+        # The first second is the engagement transient of the standalone too.
+        held = [abs(a) >= AILERON_STOP_DEG for t, a in zip(truth.time, truth.aileron) if t > 1.0]
+        judge("time with the ailerons at their stops [%]", 100.0 * sum(held) / len(held) if held else None,
+              0.0, AILERON_STOP_SHARE_MAX)
     return failures
 
 
