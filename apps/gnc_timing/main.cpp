@@ -10,8 +10,9 @@
 /// One FreeRTOS task feeds NavigationFilter the rates the firmware will have -- IMU 250 Hz, barometer 50 Hz, GNSS
 /// 10 Hz -- as fast as it can, and times every 4 ms step with the core's cycle counter. A step is everything the
 /// estimator task does between two IMU samples: hand over the measurements that arrived, then addImu(). The run is
-/// repeated for several GNSS latencies, because a late fix makes the filter rewind and replay. Results go to USART3
-/// (the ST-LINK VCP, 115200 baud), once per latency and kind of step:
+/// repeated for several GNSS latencies, because a late fix makes the filter rewind and replay.
+/// The replay is spread over steps (NavigationFilter::setReplayBudget); a step that continues one is `replay`. Results
+/// go to USART3 (the ST-LINK VCP, 115200 baud), once per latency and kind of step:
 ///
 ///     TIMING latency_ms=100 step=gnss n=30 min=... mean=... max=... cycles
 ///     STACK used=... bytes
@@ -58,15 +59,16 @@ constexpr std::uint32_t kLatencySteps[] = { 0, 10, 25, 50 };
 using Nav = NavigationFilter<HEMERION_GNC_TIMING_HISTORY, 64, 32>;
 Nav nav;  ///< static: far too large for a task stack
 
-/// What happened in a step, the most expensive event first.
+/// What happened in a step, the most expensive event first. `gnss` is the step in which the fix arrives.
 enum Kind : std::size_t
 {
   kGnss,
+  kReplay,
   kBaro,
   kImuOnly,
   kKinds
 };
-constexpr const char* kNames[kKinds] = { "gnss", "baro", "imu" };
+constexpr const char* kNames[kKinds] = { "gnss", "replay", "baro", "imu" };
 
 struct Statistics
 {
@@ -138,7 +140,7 @@ bool start_filter()
 
 void run(std::uint32_t latency_steps)
 {
-  if (!start_filter())
+  if (!nav.setReplayBudget(HEMERION_GNC_TIMING_REPLAY) || !start_filter())
   {
     println("TIMING failed: the filter did not start");
     return;
@@ -153,6 +155,7 @@ void run(std::uint32_t latency_steps)
     const double fix_time = static_cast<double>(k - 1 - (gnss ? latency_steps : 0U)) * kStep_s;
     const GnssReading fix = fix_at(fix_time);
 
+    const bool replay = nav.replaying();
     const std::uint32_t begin = DWT->CYCCNT;
     if (gnss)
     {
@@ -168,7 +171,7 @@ void run(std::uint32_t latency_steps)
 
     if (k > kWarmup)
     {
-      statistics[gnss ? kGnss : (baro ? kBaro : kImuOnly)].add(cycles);
+      statistics[gnss ? kGnss : (replay ? kReplay : (baro ? kBaro : kImuOnly))].add(cycles);
     }
   }
   char line[128];
@@ -204,9 +207,10 @@ void timing_task(void* /*pvParameters*/)
   char line[96];
   std::snprintf(line,
                 sizeof(line),
-                "TIMING start core_hz=%lu history=%u filter_bytes=%u",
+                "TIMING start core_hz=%lu history=%u replay=%u filter_bytes=%u",
                 static_cast<unsigned long>(SystemCoreClock),
                 static_cast<unsigned>(HEMERION_GNC_TIMING_HISTORY),
+                static_cast<unsigned>(HEMERION_GNC_TIMING_REPLAY),
                 static_cast<unsigned>(sizeof(nav)));
   println(line);
   for (const std::uint32_t latency : kLatencySteps)

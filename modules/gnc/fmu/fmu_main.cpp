@@ -193,6 +193,7 @@ public:
     register_initial_state();
     register_estimate();
     register_diagnostics();
+    register_replay();
     // Last, so that the value references of everything above are the ones hosts already use.
     register_measurements();
   }
@@ -429,6 +430,21 @@ private:
     mean("gnss_delay_max_s", &gnss_delay_max_s_, "Largest validity-to-application delay of a GNSS update [s]");
   }
 
+  void register_replay()
+  {
+    register_integer("replay_intervals_per_step", &replay_intervals_per_step_)
+        .setCausality(causality_t::PARAMETER)
+        .setVariability(variability_t::FIXED)
+        .setDescription("Late measurements: IMU intervals re-run per IMU sample, as on the target. 0: all at once; 1 "
+                        "is "
+                        "refused");
+    register_integer("replaying", &replaying_)
+        .setCausality(causality_t::OUTPUT)
+        .setVariability(variability_t::DISCRETE)
+        .setInitial(initial_t::CALCULATED)
+        .setDescription("1 while a spread replay has not caught up: the estimate lacks the late measurements");
+  }
+
   /// The channels of the PX4 measurement contract this FMU decodes. A channel has all its ports or none:
   /// scripts/check_px4_measurement_ports.py holds the packaged model description against the contract.
   void register_measurements()
@@ -506,6 +522,11 @@ private:
     }
     gate.unhealthyAfter = static_cast<std::uint32_t>(gate_unhealthy_after_ > 0 ? gate_unhealthy_after_ : 0);
     filter_->setGate(gate);
+    if (replay_intervals_per_step_ < 0 ||
+        !filter_->setReplayBudget(static_cast<std::uint32_t>(replay_intervals_per_step_)))
+    {
+      throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] replay_intervals_per_step must be 0, or 2 and more");
+    }
     if (!filter_->initialise(frame, qc, 0.0, x0, initialCovarianceUpper(x0, sigma_)))
     {
       throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] The initial covariance did not factorise");
@@ -690,6 +711,7 @@ private:
     }
     counters_.too_old = static_cast<int>(c.measurementsTooOld);
     counters_.rewinds = static_cast<int>(c.rewinds);
+    replaying_ = filter_->replaying() ? 1 : 0;
     for (std::size_t k = 0; k < nis_mean_.size(); ++k)
     {
       nis_mean_[k] = nis_count_[k] > 0 ? nis_sum_[k] / static_cast<double>(nis_count_[k]) : 0.0;
@@ -721,6 +743,7 @@ private:
   double gate_nis_gnss_ = 0.0;  ///< 0: no gate
   double gate_nis_baro_ = 0.0;
   int gate_unhealthy_after_ = 10;
+  int replay_intervals_per_step_ = 0;  ///< 0: at once
   std::array<double, 5> density_ = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
   InitialSigma sigma_;
   int gps_port_ = 5762;
@@ -742,6 +765,7 @@ private:
   std::array<double, kErrorDim> sigma_out_{};
   std::array<double, 3> nis_mean_{};
   double gnss_delay_max_s_ = 0.0;
+  int replaying_ = 0;
   /// FMI integer outputs.
   struct Counters
   {

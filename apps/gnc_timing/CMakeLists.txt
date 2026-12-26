@@ -10,11 +10,15 @@
 if(TARGET hemerion_bsp_stm32h743_nucleo)
   set(HEMERION_GNC_TIMING_HISTORY 64 CACHE STRING "IMU snapshots the gnc_timing app keeps; 64 are 0.25 s at 250 Hz")
 
+  set(HEMERION_GNC_TIMING_REPLAY 4
+      CACHE STRING "IMU intervals of a late fix re-run per step in the gnc_timing app; 0 re-runs all at once")
+
   add_executable(gnc_timing main.cpp)
 
   target_link_libraries(gnc_timing PRIVATE hemerion_bsp_stm32h743_nucleo hemerion_gnc)
   target_compile_features(gnc_timing PRIVATE cxx_std_23)
-  target_compile_definitions(gnc_timing PRIVATE HEMERION_GNC_TIMING_HISTORY=${HEMERION_GNC_TIMING_HISTORY})
+  target_compile_definitions(gnc_timing PRIVATE HEMERION_GNC_TIMING_HISTORY=${HEMERION_GNC_TIMING_HISTORY}
+                                                HEMERION_GNC_TIMING_REPLAY=${HEMERION_GNC_TIMING_REPLAY})
 
   if(CMAKE_OBJCOPY)
     add_custom_command(

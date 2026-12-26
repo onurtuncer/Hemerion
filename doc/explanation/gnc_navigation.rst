@@ -482,7 +482,7 @@ Time on the target
 At 250 Hz the estimator has 4 ms per IMU sample, which is 1.92 million cycles
 of the 480 MHz STM32H743. ``apps/gnc_timing`` runs the filter there. No board
 was at hand on 2026-12-24, so the figures below are instructions counted by
-Renode 1.16.1. The cycles are an estimate from the instruction mix, with
+Renode 1.16.1, with each late fix replayed at once. The cycles are an estimate from the instruction mix, with
 assumed costs for the double-precision instructions and for memory. They are
 not a measurement:
 
@@ -532,10 +532,112 @@ Until this change the filter replayed twice for each fix, once for the position
 and once for the velocity. It now replays once for both, with a bit-identical
 estimate, which halved the peak.
 
-How to bound the peak is open. The replay can be spread over several steps on a
-second copy of the filter, while the current estimate keeps propagating. Four
-extra predictions per step stay below 4 ms by the same estimate, and catch up with a 100 ms fix in
-about 9 steps. After that the estimate is the in-order one.
+Spreading the replay
+~~~~~~~~~~~~~~~~~~~~
+
+``NavigationFilter::setReplayBudget(4)`` bounds the peak. The current estimate
+keeps propagating without the late fix. Each step also re-runs up to four
+intervals on a second filter. When that one reaches the newest IMU sample, it
+becomes the estimate, bit for bit the one an immediate replay gives.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 22 22 22
+
+   * - Largest step, instructions
+     - Replay at once
+     - Budget 4
+     - Estimated time, budget 4
+   * - Fix 40 ms late
+     - 1.65 million
+     - 0.72 million
+     - 1.6 to 4.4 ms
+   * - Fix 100 ms late
+     - 3.6 million
+     - 0.72 million
+     - 1.6 to 4.4 ms
+   * - Fix 200 ms late
+     - 7.0 million
+     - 0.72 million
+     - 1.6 to 4.4 ms
+
+The peak no longer depends on the latency. The pessimistic end of the estimate
+is still just above 4 ms, so a board has to confirm the budget. A budget of 3
+lowers the peak by about a fifth.
+
+The price is delay: a fix that is :math:`d` intervals late takes effect after
+about :math:`d / 3` steps, 9 steps or 36 ms for 100 ms of latency. Over ten
+seeds of case 11 with 100 ms latency this changes nothing that matters:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 30 30
+
+   * - Mean over seeds 1 to 10
+     - Replay at once
+     - Budget 4
+   * - Position error rms
+     - 0.203 m
+     - 0.203 m
+   * - Velocity error rms
+     - 0.0224 m/s
+     - 0.0226 m/s
+   * - ANEES position (expected 3)
+     - 2.82
+     - 2.82
+
+Manoeuvres change little. Velocity error in m/s during the manoeuvre, rms and
+largest, means over the seeds, with 100 ms latency:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Flight
+     - No latency
+     - Replay at once
+     - Budget 4
+   * - 13.1, altitude step, 3.4 g peak
+     - 0.029 / 0.114
+     - 0.030 / 0.117
+     - 0.030 / 0.120
+   * - 13.2, airspeed step
+     - 0.027 / 0.063
+     - 0.028 / 0.067
+     - 0.029 / 0.065
+   * - 13.3, course step, 37° bank
+     - 0.025 / 0.079
+     - 0.026 / 0.091
+     - 0.027 / 0.094
+   * - 13.4, side-step, 37° bank
+     - 0.024 / 0.067
+     - 0.025 / 0.080
+     - 0.025 / 0.083
+   * - Reversing 4 g turns
+     - 0.035 / 0.126
+     - 0.037 / 0.154
+     - 0.038 / 0.166
+   * - The same, with IMU scale errors
+     - 0.149 / 0.300
+     - 0.159 / 0.323
+     - 0.162 / 0.331
+
+Spreading adds at most 2 mm rms to the position error of a replay at once. The four check-cases
+used seeds 1 to 5 in calm air, the turns seeds 1 to 10
+(``scripts/fly_hard_turns.py``, a kinematic trajectory without a plant). With
+200 ms latency in the turns the largest velocity error is 0.20 m/s at once and
+0.25 m/s spread.
+
+* The delay costs little because the IMU carries the estimate between fixes. A
+  late fix only corrects a slowly growing error.
+* IMU scale (0.2 %) and misalignment (1 mrad) errors cost far more than the
+  delay. The filter does not model them.
+* The autopilot flies on the plant's true state here, not on the estimate. What
+  the delay does to a closed loop has not been tried.
+
+The budget is off by default, so the co-simulation is unchanged. Turn it on
+with ``--gnc-replay 4`` in the hosts, or ``replay_intervals_per_step`` of the
+GNC FMU.
 
 The filter uses 21 KB of stack. ``EkfTask`` was planned with 8 KB.
 

@@ -307,9 +307,9 @@ Checked on 2026-12-24, on Linux with GCC 14:
   at both rates. See :ref:`gnc_rate_250`.
 
 * On the target, by instruction count: prediction and an on-time fix fit in the
-  4 ms period. A GNSS fix that is 40 ms late or more does not, because of the
-  replay (:ref:`gnc_target_timing`). The rate stands; the replay has to be
-  bounded before the firmware uses it.
+  4 ms period. A late fix replayed at once does not. Spread over steps, its
+  peak is 0.72 million instructions whatever the latency
+  (:ref:`gnc_target_timing`). A board has to confirm this in cycles.
 
 Not checked: the Allan deviation of the published stream, cycles on a real
 board, and Windows.
