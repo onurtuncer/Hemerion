@@ -39,4 +39,14 @@ function(
 
   # Each test extracts into its own scratch directory, so they are safe to run concurrently.
   set_tests_properties(${_test_name} PROPERTIES LABELS "fmu")
+
+  # fmu4cpp writes variable descriptions into modelDescription.xml unescaped, so a '<' in one makes a file that a strict
+  # importer (FMPy) refuses and a lenient one (Ecos) reads. Parse each with a strict parser.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    set(_parse "import sys, zipfile, xml.etree.ElementTree as e")
+    string(APPEND _parse "\ne.fromstring(zipfile.ZipFile(sys.argv[1]).read('modelDescription.xml'))")
+    add_test(NAME "fmu.${modelIdentifier}.description" COMMAND "${Python3_EXECUTABLE}" -c "${_parse}" "${archivePath}")
+    set_tests_properties("fmu.${modelIdentifier}.description" PROPERTIES LABELS "fmu")
+  endif()
 endfunction()

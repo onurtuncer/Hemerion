@@ -53,6 +53,10 @@ jobs:
         run: |
           .github/scripts/apt-install.sh g++-14
 
+      # Loads the packaged FMUs for fmu.hemerion_gnc_fmu.decoded_samples; without it that test is not added.
+      - name: Install FMPy
+        run: python3 -m pip install --break-system-packages "fmpy==0.3.32"
+
       - name: Configure
         run: cmake --preset=fmu-native
         env:

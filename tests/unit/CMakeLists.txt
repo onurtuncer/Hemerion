@@ -77,6 +77,11 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME scripts.check_aetherion_interfaces
            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_aetherion_interfaces.py")
   set_tests_properties(scripts.check_aetherion_interfaces PROPERTIES LABELS "unit")
+  # The GNC FMU's port check (scripts/check_px4_measurement_ports.py): a complete description passes, each break is
+  # caught. The packaged FMU itself is checked in the fmu-native build, by modules/gnc/fmu.
+  add_test(NAME scripts.check_px4_measurement_ports
+           COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_px4_measurement_ports.py")
+  set_tests_properties(scripts.check_px4_measurement_ports PROPERTIES LABELS "unit")
   # Two runs' value columns compared exactly (scripts/compare_run_values.py): the check that a timing change moved no
   # sensor value.
   add_test(NAME scripts.compare_run_values COMMAND "${Python3_EXECUTABLE}"

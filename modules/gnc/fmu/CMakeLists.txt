@@ -31,3 +31,29 @@ generateFMU(
   DESTINATION "${HEMERION_FMU_OUTPUT_DIR}")
 
 unset(_hemerion_gnc_fmu_socket)
+
+# The decoded-sample outputs (ADR-0001): the packaged ports against the PX4 measurement contract, and the published
+# samples against the truth given to the sensor FMUs. The second loads the FMUs with FMPy and is added only where the
+# interpreter has it; CI installs it.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME fmu.hemerion_gnc_fmu.px4_ports
+           COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/check_px4_measurement_ports.py"
+                   "${HEMERION_FMU_OUTPUT_DIR}/fmi2/hemerion_gnc_fmu.fmu")
+  set_tests_properties(fmu.hemerion_gnc_fmu.px4_ports PROPERTIES LABELS "fmu")
+  execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import fmpy" RESULT_VARIABLE hemerion_python_fmpy OUTPUT_QUIET
+                                                                                                        ERROR_QUIET)
+  if(hemerion_python_fmpy EQUAL 0)
+    add_test(NAME fmu.hemerion_gnc_fmu.decoded_samples
+             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/fmu/test_px4_measurement_outputs.py"
+                     "${HEMERION_FMU_OUTPUT_DIR}/fmi2")
+    set_tests_properties(
+      fmu.hemerion_gnc_fmu.decoded_samples
+      PROPERTIES LABELS
+                 "fmu"
+                 TIMEOUT
+                 300)
+  else()
+    message(STATUS "Python has no fmpy -- fmu.hemerion_gnc_fmu.decoded_samples not added")
+  endif()
+endif()

@@ -207,7 +207,8 @@ public:
                     "Correlation time of the speed and course errors [s]");
     noise_parameter("accuracy_scale",
                     &accuracy_scale_,
-                    "Reported hAcc/vAcc/sAcc as a multiple of the true total 1-sigma; 1 = honest, <1 = optimistic");
+                    "Reported hAcc/vAcc/sAcc as a multiple of the true total 1-sigma; 1 = honest, below 1 = "
+                    "optimistic");
     // Registered last so every earlier value reference keeps the number it had before these existed.
     noise_parameter("vertical_speed_noise_mps",
                     &vertical_speed_noise_mps_,
