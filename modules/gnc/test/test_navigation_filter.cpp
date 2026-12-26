@@ -151,7 +151,7 @@ void testDelayedEqualsOnTime()
   if (diff != 0.0)
     std::println(stderr, "delayed vs on-time: max difference {:.3g}", diff);
   check(diff == 0.0, "delayed delivery gives the on-time estimate");
-  check(b.counters().rewinds == 2 * gB, "every late position and velocity counted as a rewind");
+  check(b.counters().rewinds == gB, "every late fix is one rewind, for its position and velocity together");
   check(a.counters().rewinds == 0, "on-time run never rewinds");
   check(a.counters().measurementsApplied == b.counters().measurementsApplied, "same number of updates");
 
