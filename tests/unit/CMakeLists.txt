@@ -73,6 +73,10 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME scripts.fit_arrival_clock COMMAND "${Python3_EXECUTABLE}"
                                                   "${CMAKE_CURRENT_SOURCE_DIR}/test_fit_arrival_clock.py")
   set_tests_properties(scripts.fit_arrival_clock PROPERTIES LABELS "unit")
+  # The Aetherion interface lock (scripts/check_aetherion_interfaces.py): it holds here, and each break is caught.
+  add_test(NAME scripts.check_aetherion_interfaces
+           COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_check_aetherion_interfaces.py")
+  set_tests_properties(scripts.check_aetherion_interfaces PROPERTIES LABELS "unit")
   # Two runs' value columns compared exactly (scripts/compare_run_values.py): the check that a timing change moved no
   # sensor value.
   add_test(NAME scripts.compare_run_values COMMAND "${Python3_EXECUTABLE}"

@@ -60,6 +60,14 @@ Not built:
   origin. No port changed, so the configure-time port tests could not see it;
   `cmake/aetherion_plant_version.cmake` reads the install's version instead.
 
+## Decided (2026-12-24)
+
+- **One IMU rate: 250 Hz**, for the firmware, the co-simulation, the baseline
+  and the PX4 bridge. GNSS stays at 10 Hz and the co-simulation step becomes
+  4 ms. This supersedes the 100 Hz of 2026-10-19. Not implemented yet: until
+  the switch lands, the 100 Hz figures below and in the READMEs describe the
+  code as it is. See `doc/explanation/adr/0001-px4-measurement-outputs.rst`.
+
 ## Decided (2026-11-05)
 
 - **Aetherion pinned at v0.18.2, `49e75b814534e6d58c9216a52df2fb7151dfd2f9`**
