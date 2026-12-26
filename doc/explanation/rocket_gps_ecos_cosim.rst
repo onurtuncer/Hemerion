@@ -30,7 +30,7 @@ one sensor-in-the-loop scenario, orchestrated by the
    rate into what a tactical-grade MEMS part would latch: per-run turn-on bias
    plus white noise, quantized to **16-bit register counts** (±40 g /
    ±2000 °/s sensitivity) and framed as Hemerion IMU raw-sample packets into
-   the part's **sample FIFO** at 100 Hz — ten per co-simulation step. It does
+   the part's **sample FIFO** at 250 Hz — 25 per co-simulation step. It does
    not send them anywhere: it is an **SPI peripheral**, and answers
    chip-select-framed transfers on a bus carried in shared memory.
 4. **Hemerion's BMP390 barometer-simulator FMU** (``hemerion_bmp390_fmu.fmu``,
@@ -88,7 +88,7 @@ one sensor-in-the-loop scenario, orchestrated by the
             │                                     │ SET/RESET bridge     │──────  memory ─>│                        │
             │                                     │ offset + hard iron   │  18-bit counts  └────────────────────────┘
             │                                     └──────────────────────┘
-            └─ rocket_gps_cosim: Ecos master, fixed step 0.1 s (10 Hz GPS, 100 Hz IMU, baro + mag at programmed rates) ─┘
+            └─ rocket_gps_cosim: Ecos master, fixed step 0.1 s (10 Hz GPS, 250 Hz IMU, baro + mag at programmed rates) ─┘
 
 The arrow directions are the point. The receiver *talks*; the IMU, the
 barometer and the magnetometer are *polled*. Modelling all four as byte
@@ -303,7 +303,7 @@ Two consequences worth knowing when reading a run:
   the flight computer attached are discarded — a driver clearing whatever
   accumulated before it took over. Start the flight computer first (it waits
   for the bus) and nothing is lost.
-* the part's FIFO is 16 KiB, about 420 frames or four seconds at 100 Hz. A
+* the part's FIFO is 16 KiB, about 420 frames or 1.7 seconds at 250 Hz. A
   controller slower than that loses whole samples, never framing, and finds
   out through the sticky overflow bit, which the summary line reports.
 
@@ -745,7 +745,7 @@ enough to demo live consumers.
 
 A real IMU samples far faster than a 10 Hz co-simulation step, so the IMU FMU
 buffers ``round(step × sample_rate_hz)`` frames per ``fmi2DoStep`` (default
-100 Hz → 10 frames per step), each with a fresh noise draw and its own
+250 Hz → 25 frames per step), each with a fresh noise draw and its own
 timestamp. The truth inputs are zero-order-held across the step — the master
 only exchanges variables at communication points — which is the honest
 equivalent of oversampling a plant that is itself only resolved at the

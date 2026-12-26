@@ -5,13 +5,13 @@
 // ------------------------------------------------------------------------------
 
 /// @file sqrt_filter.h
-/// @brief Fixed-size, single-precision invariant EKF with a square-root covariance (TODO-sensor-fusion.md, step 9).
+/// @brief Fixed-size, double-precision invariant EKF with a square-root covariance (TODO-sensor-fusion.md, step 9).
 ///
 /// The mathematics -- state propagation, transition matrix and process noise, measurement models, retraction -- is
 /// Aetherion's, delivered as generated C (src/hemerion_ekf.c). This file is the hand-written skeleton around it: it
-/// owns the numerical form of the covariance, which Aetherion's step 7b decided to be a square root: P = S S^T, S kept
-/// in float32. Right-invariant error with a Joseph-form float32 covariance loses positive definiteness; with the factor
-/// it does not (Aetherion doc/sensor_fusion.rst, "Follow-up: square-root covariance and a rocket ascent").
+/// owns the numerical form of the covariance, which Aetherion's step 7b decided to be a square root: P = S S^T.
+/// Right-invariant error with a Joseph-form float32 covariance loses positive definiteness; with the factor it does not
+/// (Aetherion doc/sensor_fusion.rst, "Follow-up: square-root covariance and a rocket ascent").
 ///
 ///   predict   S+ = R^T from the QR of [Phi S, Lq]^T, with Qd = Lq Lq^T (pivoted Cholesky, Qd has rank < n).
 ///   update    R = Rc Rc^T is whitened out, then each scalar row is applied by Potter's square-root update,
@@ -20,7 +20,9 @@
 ///             result equals the batch update the reference filter makes.
 ///
 /// No heap, no exceptions, no recursion. The generated functions are double precision and are called through small
-/// double staging buffers (22 + 512 values at most); the state, the factor and all products in the skeleton are float.
+/// double staging buffers (22 + 512 values at most); the state, the factor and all products in the skeleton
+/// are double as well: in float32, rounding made the filter overconfident (doc/explanation/gnc_navigation.rst, "250 Hz
+/// and float32"). Measurements come in as float, which is more than the sensors resolve.
 /// Indices come from the generated header, never from literals.
 #pragma once
 
@@ -73,7 +75,7 @@ struct UpdateResult
 class SquareRootFilter
 {
 public:
-  using State = etl::array<float, kStateDim>;
+  using State = etl::array<double, kStateDim>;
 
   /// Frame: ECI position of the LCI origin, then R_WL row-major (kFrameDim values).
   /// qcDiag: diagonal of the continuous process-noise PSD (kNoiseDim values).
@@ -105,13 +107,13 @@ public:
   /// P = S S^T, upper triangle row by row, in double (a diagnostic; not used by the filter).
   void covarianceUpper(double* out) const;
   /// The factor S, row-major kErrorDim x kErrorDim.
-  [[nodiscard]] const etl::array<float, kErrorDim * kErrorDim>& factor() const { return S_; }
+  [[nodiscard]] const etl::array<double, kErrorDim * kErrorDim>& factor() const { return S_; }
 
 private:
   UpdateResult update(SensorId sensor, const double* z, const double* H, const double* R, std::size_t m, float gateNis);
 
   State x_{};
-  etl::array<float, kErrorDim * kErrorDim> S_{};
+  etl::array<double, kErrorDim * kErrorDim> S_{};
   etl::array<double, kFrameDim> frame_{};
   etl::array<double, kNoiseDim> qcDiag_{};
   etl::array<SensorHealthCounters, kSensorCount> health_{};

@@ -84,7 +84,7 @@ Overview of the four models
      - Hemerion IMU frame
      - ``A5 5A``
      - SPI ``hemerion_imu_spi``
-     - 100 Hz
+     - 250 Hz
    * - Barometer
      - MS5611-class
      - geometric altitude MSL
@@ -687,12 +687,18 @@ pending Aetherion's environment model), so the round trip through
    * - Parameter
      - Default
      - Meaning
+   * - ``accel_noise_density_mps2_sqrt_hz``
+     - 5e-3 m/s²/√Hz
+     - white noise density, per axis; 0.079 m/s² per sample at 250 Hz
+   * - ``gyro_noise_density_rad_s_sqrt_hz``
+     - 2e-4 rad/s/√Hz
+     - white noise density, per axis; 0.0032 rad/s per sample at 250 Hz
    * - ``accel_noise_mps2``
      - 0.05 m/s²
-     - white noise 1-sigma, per axis
+     - white noise 1-sigma per sample, used only when the density is 0
    * - ``gyro_noise_rad_s``
      - 0.002 rad/s
-     - white noise 1-sigma, per axis
+     - white noise 1-sigma per sample, used only when the density is 0
    * - ``accel_bias_sigma_mps2``
      - 0.02 m/s²
      - turn-on bias 1-sigma, drawn once per run per axis
@@ -705,7 +711,7 @@ pending Aetherion's environment model), so the round trip through
 
 FMI inputs: ``f_{x,y,z}_mps2`` (body-frame specific force),
 ``{p,q,r}_rad_s`` (body angular rates); parameter ``sample_rate_hz``
-(default 100 Hz).
+(default 250 Hz).
 
 .. _imu_spi_interface:
 

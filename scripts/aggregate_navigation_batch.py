@@ -154,7 +154,7 @@ def main() -> int:
         print(f"no run with nav_errors.csv among {len(runs)} found under {', '.join(map(str, args.paths))}",
               file=sys.stderr)
         return 2
-    # The common time grid: every run steps the same 0.01 s lockstep, so the IMU sample times coincide; a run cut
+    # The common time grid: every run steps the same 0.004 s lockstep, so the IMU sample times coincide; a run cut
     # short (timeout) only shortens the window.
     t_end = min(float(r.errors["t_s"][-1]) for r in good)  # type: ignore[index]
     from_s = args.from_s if args.from_s is not None else 0.5 * t_end

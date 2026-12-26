@@ -5,15 +5,15 @@
 // ------------------------------------------------------------------------------
 
 /// @file test_replay_equivalence.cpp
-/// @brief Replay equivalence (TODO-sensor-fusion.md, step 9): the float32 square-root filter, fed the inputs of
+/// @brief Replay equivalence (TODO-sensor-fusion.md, step 9): the square-root filter, fed the inputs of
 ///        Aetherion's golden vectors, must reproduce the recorded outputs of the double-precision reference filter
-///        within the single-precision tolerances below. The test refuses to run if the hash in the golden file differs
+///        within the tolerances below. The test refuses to run if the hash in the golden file differs
 ///        from the hash compiled into the module, and checks the banner of the generated code.
 ///
 /// Comparison rule (Aetherion doc/codegen.rst): a deviation d passes if d <= abs + rel * r, with d and r the largest
 /// absolute deviation and reference entry of a state block, of the innovation or of the NIS; for the covariance,
-/// entry by entry with r = sqrt(P_ii P_jj) of the reference. The golden file states float64 tolerances; the float32
-/// ones are Hemerion's and are set here (see kTol).
+/// entry by entry with r = sqrt(P_ii P_jj) of the reference. The golden file states float64 tolerances;
+/// Hemerion's are set here (see kTol).
 
 #include <algorithm>
 #include <array>
@@ -118,19 +118,20 @@ struct Tol
   double abs, rel;
 };
 
-// float32 tolerances, Hemerion's: the golden file states only float64 ones. Calibrated on the 1 s golden run (worst
-// deviations printed below, 0.004 to 0.5 of the limit, attitude and accel bias ~0.4 after widening) with ~2.5x margin.
-// Single precision accumulates over a longer replay; revisit with a longer run and agree the set with Aetherion.
+// Hemerion's tolerances, tighter than the filter needs: about 5x the worst deviations of the 1 s golden run (printed
+// below). The skeleton computes and stores in double; what is left comes from its float32 measurement inputs. A state
+// or a covariance factor kept in float32 fails them, which is the point: that rounding made the filter overconfident
+// (doc/explanation/gnc_navigation.rst, "250 Hz and float32").
 constexpr std::array<Tol, 9> kTol = { {
-    { "attitude", 2e-4, 0 },
-    { "velocity", 5e-4, 1e-5 },
-    { "position", 5e-3, 1e-6 },
-    { "gyro_bias", 1e-7, 1e-4 },
-    { "accel_bias", 1e-4, 1e-4 },
-    { "baro_bias", 5e-3, 1e-4 },
-    { "covariance", 1e-5, 1e-3 },
-    { "innovation", 5e-3, 1e-4 },
-    { "nis", 5e-3, 1e-3 },
+    { "attitude", 4e-6, 0 },
+    { "velocity", 2e-5, 0 },
+    { "position", 2e-4, 0 },
+    { "gyro_bias", 3e-9, 0 },
+    { "accel_bias", 7e-7, 0 },
+    { "baro_bias", 7e-5, 0 },
+    { "covariance", 1e-6, 1e-5 },
+    { "innovation", 1e-3, 1e-5 },
+    { "nis", 1e-3, 0 },
 } };
 
 struct Worst
@@ -140,7 +141,7 @@ struct Worst
 };
 
 // Deviation against the reference filter's own 1-sigma (from its covariance diagonal): the criterion that stays
-// meaningful over a long replay, where float32 and double legitimately drift apart by a fraction of the uncertainty.
+// meaningful over a long replay, where the two may drift apart by a fraction of the uncertainty.
 struct Sigma
 {
   std::array<double, 5> worst{};  ///< v, p, bg, ba, bp
@@ -167,12 +168,12 @@ struct Report
       w = { ratio, d, r, record };
   }
 
-  void block(std::size_t q, const double* ref, const float* got, int count, int record)
+  void block(std::size_t q, const double* ref, const double* got, int count, int record)
   {
     double d = 0.0, r = 0.0;
     for (int i = 0; i < count; ++i)
     {
-      d = std::fmax(d, std::fabs(static_cast<double>(got[i]) - ref[i]));
+      d = std::fmax(d, std::fabs(got[i] - ref[i]));
       r = std::fmax(r, std::fabs(ref[i]));
     }
     note(q, d, r, record);
@@ -231,7 +232,7 @@ int main(int argc, char** argv)
   SquareRootFilter ekf;
   SquareRootFilter::State x0;
   for (std::size_t i = 0; i < x0.size(); ++i)
-    x0[i] = static_cast<float>(g.state0[i]);
+    x0[i] = g.state0[i];
   rep.check(ekf.initialise(g.frame.data(), g.qc.data(), x0, g.cov0.data()), "initial covariance factorises");
 
   /// A state block for the sigma criterion: first state index, first error-coordinate index, length.
@@ -343,13 +344,14 @@ int main(int argc, char** argv)
                sig.worst[3],
                sig.worst[4]);
 
-  // Short replay (the committed 1 s file): the absolute float32 set above. Long replay (a file passed as argv[1], e.g.
-  // 60 s from generate_golden_vectors --duration 60): float32 and double drift apart by a fraction of the filter's own
+  // Short replay (the committed 1 s file): the absolute set above. Long replay (a file passed as argv[1], e.g.
+  // 60 s from generate_golden_vectors --duration 60): the two drift apart by a fraction of the filter's own
   // uncertainty, so the criterion is the deviation against the reference's 1-sigma (limit kSigmaLimit) and the
-  // covariance's relative deviation (reported only, see below). Measured over 60 s against the reference of Aetherion
-  // eb787c2 (rank-revealing psdFactor): worst 0.053 sigma (attitude, gyro bias), 0.010 sigma (accel bias), covariance
-  // 2.0 % relative. Against the earlier reference it was 0.36 sigma (accel bias): that reference dropped small Qd
-  // variances, the defect a quad-precision shadow recursion found on Aetherion's side (TODO-sensor-fusion.md, step 9).
+  // covariance's relative deviation (reported only, see below). Measured over 60 s in float32, before 2026-12-24,
+  // against the reference of Aetherion eb787c2 (rank-revealing psdFactor): worst 0.053 sigma (attitude, gyro bias),
+  // 0.010 sigma (accel bias), covariance 2.0 % relative. Against the earlier reference it was 0.36 sigma (accel bias):
+  // that reference dropped small Qd variances, the defect a quad-precision shadow recursion found on Aetherion's side
+  // (TODO-sensor-fusion.md, step 9).
   const bool longRun = g.records.size() > 1000;
   constexpr double kSigmaLimit = 0.5;
   for (std::size_t q = 0; q < kTol.size(); ++q)

@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "examples" / "f16_px4"))
 from sensor_chain import GNSS_STEPS, STEP_S, SensorChain  # noqa: E402
 
-NO_IMU_ERRORS = {"accel_noise_mps2": 0, "gyro_noise_rad_s": 0, "accel_bias_sigma_mps2": 0, "gyro_bias_sigma_rad_s": 0}
+NO_IMU_ERRORS = {"accel_noise_mps2": 0, "gyro_noise_rad_s": 0,
+                 "accel_noise_density_mps2_sqrt_hz": 0, "gyro_noise_density_rad_s_sqrt_hz": 0, "accel_bias_sigma_mps2": 0, "gyro_bias_sigma_rad_s": 0}
 NO_BARO_ERRORS = {"pressure_noise_pa": 0, "temperature_noise_c": 0, "pressure_bias_sigma_pa": 0,
                   "temperature_bias_sigma_c": 0}
 NO_GPS_ERRORS = {"horizontal_pos_noise_m": 0, "vertical_pos_noise_m": 0, "speed_noise_mps": 0, "course_noise_deg": 0,

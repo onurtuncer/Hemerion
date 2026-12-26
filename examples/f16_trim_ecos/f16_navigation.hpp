@@ -41,8 +41,8 @@ struct NavigationNoise
 class FlightNavigation
 {
 public:
-  /// IMU snapshots kept: 2.55 s at 100 Hz, the longest GNSS delay (validity time to arrival) it can absorb.
-  static constexpr std::size_t kHistory = 256;
+  /// IMU snapshots kept: 2.55 s at 250 Hz, the longest GNSS delay (validity time to arrival) it can absorb.
+  static constexpr std::size_t kHistory = 640;
   using Filter = hemerion::gnc::NavigationFilter<kHistory, 512, 64>;
 
   /// Reads the frame origin and the initial state from the sidecar, initialises the filter and opens both logs.

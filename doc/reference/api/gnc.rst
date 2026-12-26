@@ -13,7 +13,7 @@ GNC
 ===
 
 ``hemerion::gnc`` is the flight navigation filter: a fixed-size,
-single-precision invariant EKF that keeps its covariance as a square-root
+double-precision invariant EKF that keeps its covariance as a square-root
 factor. The estimator mathematics -- state propagation, transition matrix and
 process noise, measurement models, retraction -- is not written here. It comes
 from Aetherion as generated C, together with a configuration hash, and this
@@ -34,7 +34,7 @@ Geodesy
 
 WGS-84 and US Standard Atmosphere 1976 helpers the measurement preprocessing
 needs: geodetic to ECEF, the NED and Earth-rotation rotations, and pressure
-altitude. Double precision; the filter itself stays in single precision.
+altitude. Double precision, like the filter itself.
 
 .. doxygenfile:: hemerion/gnc/geodesy.h
 

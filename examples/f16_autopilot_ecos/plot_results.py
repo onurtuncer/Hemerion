@@ -584,7 +584,7 @@ def plot_lateral_offset(run: dict, out: Path, caption: str) -> str:
 def plot_sensor_cadence(run: dict, case: str, out: Path, caption: str) -> str:
     """The two-rate sensor scheme, measured rather than asserted.
 
-    The plant and the autopilot run at 100 Hz because that is what the control
+    The plant and the autopilot run at 250 Hz because that is what the control
     loop needs; the sensors do not follow them down, and Ecos' per-instance
     step-size hint is how they are held apart. This figure is the evidence
     that the hints did what they were supposed to: sample interval against
@@ -598,7 +598,7 @@ def plot_sensor_cadence(run: dict, case: str, out: Path, caption: str) -> str:
     """
     stacks = [
         ("GPS (UBX-NAV-PVT)", run["gps"], GPS, 0.1, "0.1 s hint → 10 Hz"),
-        ("IMU (SPI burst)", run["imu"], TRUTH, 0.01, "base step → 100 Hz"),
+        ("IMU (SPI burst)", run["imu"], TRUTH, 0.004, "base step → 250 Hz"),
         ("BMP390 (I2C poll)", run["baro"], BARO, None, "no hint: the flight computer's loop rate"),
         ("MMC5983MA (I2C poll)", run["mag"], MAG, None, "no hint: the flight computer's loop rate"),
     ]

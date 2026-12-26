@@ -64,9 +64,22 @@ Not built:
 
 - **One IMU rate: 250 Hz**, for the firmware, the co-simulation, the baseline
   and the PX4 bridge. GNSS stays at 10 Hz and the co-simulation step becomes
-  4 ms. This supersedes the 100 Hz of 2026-10-19. Not implemented yet: until
-  the switch lands, the 100 Hz figures below and in the READMEs describe the
-  code as it is. See `doc/explanation/adr/0001-px4-measurement-outputs.rst`.
+  4 ms. This supersedes the 100 Hz of 2026-10-19. Implemented: hosts, FMU
+  defaults, filter history (640 snapshots), scripts, workflows, READMEs. The
+  100 Hz figures below are history and are not comparable with new runs. See
+  `doc/explanation/adr/0001-px4-measurement-outputs.rst`.
+- [x] **The filter's state and covariance factor are double**, decided by Onur
+      after the 250 Hz runs. In float32, case 11 over 20 seeds had a position
+      ANEES of 413 at 250 Hz and 14.6 at 100 Hz; in double it is 2.70 at both,
+      and yaw is consistent. This closes the case-11 overconfidence of the
+      first batch, and supersedes "S in float32" (2026-12-03).
+      `doc/explanation/gnc_navigation.rst`, "250 Hz and float32".
+- [ ] Tilt is conservative at 250 Hz (ANEES 0.95 against 2, below the band).
+- [ ] Record the 50-seed step-10 campaign again at 250 Hz
+      (`step10-monte-carlo.yml`). Twenty seeds of case 11 are in
+      `doc/explanation/gnc_navigation.rst`.
+- [ ] Aetherion: golden vectors at 250 Hz. The delivered ones are one second
+      of a synthetic trajectory at 100 Hz. They still test the arithmetic.
 
 ## Decided (2026-11-05)
 

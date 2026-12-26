@@ -48,7 +48,7 @@ exercised the packet parsers and nothing else.
   (`modules/sensors/include/Hemerion/imu/fmu/`), packaged the same way. It takes true body-frame specific
   force and angular rate, applies a tactical-grade-MEMS error model (per-run turn-on bias + white noise),
   quantizes to 16-bit register counts at ±40 g / ±2000 °/s sensitivity, and buffers Hemerion IMU raw-sample
-  frames into the part's 16 KiB FIFO at `sample_rate_hz` (default 100 Hz — 10 per 0.1 s step, truth
+  frames into the part's 16 KiB FIFO at `sample_rate_hz` (default 250 Hz — 25 per 0.1 s step, truth
   zero-order-held across the step). It then behaves like the chip it models: `WHO_AM_I`, `STATUS`,
   `FIFO_COUNT`, `CONTROL` and a non-incrementing `FIFO_DATA` burst port, answered over a shared-memory SPI bus
   (`sim/spi_shm/`), with a data-ready line for the controller to sample.
@@ -220,7 +220,7 @@ the part's FIFO and discards whatever was buffered before it took over.
 ```
 
 The co-simulation runs Scenario 17's own 200 s window at a 0.1 s communication step (= 10 Hz GPS, a typical
-u-blox navigation rate; the IMU latches at 100 Hz within each step, and the BMP390 at whatever ODR the flight
+u-blox navigation rate; the IMU latches at 250 Hz within each step, and the BMP390 at whatever ODR the flight
 computer programmed over I2C — 50 Hz with the driver's defaults) and needs no interaction. Stage 1 burns
 out and separates at t = 37.4 s, the vehicle **coasts for 94 s**, stage 2 ignites at t = 131.8 s and burns out
 at t = 193 s, and the run ends 7 s later at 236 km with the vehicle still climbing — it is a rocket *to
@@ -230,7 +230,7 @@ after both streams go quiet.
 
 **Use `--rtf 1` for a lossless IMU stream.** Unpaced, this co-simulation is not uniformly fast: powered,
 in-atmosphere flight costs real time (DAVE-ML table lookups on every implicit Radau stage) while thin air and
-coasting are cheap. The IMU FMU keeps latching ten samples per step throughout, and where the master
+coasting are cheap. The IMU FMU keeps latching 25 samples per step throughout, and where the master
 accelerates it can outrun the flight computer's poll loop by more than the loop recovers from — a measured
 unpaced run overran the part's 16 KiB FIFO and lost a few hundred of 20010 samples. The sticky overflow bit
 reports it and no frame is ever truncated, which is exactly the behaviour a FIFO plus an overflow flag exists

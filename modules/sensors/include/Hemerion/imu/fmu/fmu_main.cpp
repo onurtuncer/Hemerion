@@ -43,7 +43,7 @@
 ///
 /// Unlike the 10 Hz GPS FMU, a real IMU samples much faster than a
 /// co-simulation communication step, so the `sample_rate_hz` parameter
-/// (default 100 Hz) makes each step buffer round(step * rate) frames. The
+/// (default 250 Hz) makes each step buffer round(step * rate) frames. The
 /// truth inputs are zero-order-held across the step (the master only
 /// exchanges variables at communication points), so the sub-step samples
 /// differ in noise draw and timestamp only -- the honest equivalent of
@@ -95,13 +95,22 @@ namespace
 
 /// The error model's own defaults, so modelDescription.xml's start values and the model cannot
 /// drift apart: both read this.
-constexpr ImuNoiseConfig kDefaultNoise{};
+/// The FMU's defaults: the error model's own, with the white noise given as densities so that it does not change with
+/// the sample rate (ADR-0001). At 100 Hz they are the 0.05 m/s^2 and 0.002 rad/s per sample used before 2026-12-24.
+constexpr ImuNoiseConfig default_noise()
+{
+  ImuNoiseConfig config;
+  config.accel_noise_density_mps2_sqrt_hz = 5e-3F;
+  config.gyro_noise_density_rad_s_sqrt_hz = 2e-4F;
+  return config;
+}
+constexpr ImuNoiseConfig kDefaultNoise = default_noise();
 
 using fmu4cpp::causality_t;
 using fmu4cpp::initial_t;
 using fmu4cpp::variability_t;
 
-constexpr double kDefaultSampleRateHz = 100.0;
+constexpr double kDefaultSampleRateHz = 250.0;
 
 /// How long terminate() lets a controller finish draining the sample FIFO.
 /// Long enough for a poll cycle of any sane controller, short enough that a

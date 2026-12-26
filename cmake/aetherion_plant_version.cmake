@@ -25,7 +25,7 @@
 # through: the port tests still run, and the floor is a statement about what the published figures were made with, not a
 # reason to refuse a deliberately pointed-at plant.
 #
-# The pin is narrower than the floor. The sensor-fusion baseline (IMU 100 Hz, GNSS 10 Hz, 0.01 s step) and the
+# The pin is narrower than the floor. The sensor-fusion baseline (IMU 250 Hz, GNSS 10 Hz, 0.004 s step) and the
 # integration gate run against one Aetherion revision, HEMERION_AETHERION_PIN_COMMIT, and the CI gate builds exactly
 # that commit. An install whose version differs, or whose BUILDINFO.txt names another commit, still configures -- it is
 # above the floor -- but says it is not the pinned build, because baseline figures from it are not comparable. An

@@ -39,7 +39,7 @@
     \node[snap] at (\k,0) {};
   }
   \draw[decorate, decoration={brace, amplitude=5pt}] (0,0.35) -- (\N,0.35)
-     node[midway, above=5pt, lbl]{history window: \texttt{kHistory} snapshots, one per IMU sample (a whole \texttt{SquareRootFilter}, about 1.3 KB)};
+     node[midway, above=5pt, lbl]{history window: \texttt{kHistory} snapshots, one per IMU sample (a whole \texttt{SquareRootFilter}, about 2.4 KB)};
   \foreach \k in {0,...,\the\numexpr\N-1\relax} {
     \draw[->, blue!60!black] (\k+0.12,-0.18) to[bend right=30] node[below, lbl, text=blue!60!black, pos=0.5]{} (\k+0.88,-0.18);
   }

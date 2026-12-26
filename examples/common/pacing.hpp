@@ -113,7 +113,7 @@ struct PacingReport
 class PacingMonitor
 {
 public:
-  /// Within this, a step is on time: two 0.01 s steps, the resolution a filter
+  /// Within this, a step is on time: five 4 ms steps, the resolution a filter
   /// fitting the stamps can ask of them, and well above a scheduler's wake-up
   /// jitter at 1 ms resolution.
   static constexpr double kDefaultToleranceS = 0.02;

@@ -188,7 +188,7 @@ struct Options
   double alt0_m = 0.0;
   double step_s = 0.1;           // communication step
   double gps_period_s = 0.1;     // NAV-PVT period: the GPS FMU's step-size hint (10 Hz), independent of step_s
-  double imu_rate_hz = 100.0;    // IMU output data rate; the IMU FMU emits step * rate frames per step
+  double imu_rate_hz = 250.0;    // IMU output data rate; the IMU FMU emits step * rate frames per step
   double realtime_factor = 0.0;  // 0 = run as fast as possible
   // How long the bus parts' FMUs hold the first step for the flight computer to
   // bring them up (their bring_up_timeout_s). 0 = do not hold.
@@ -262,7 +262,7 @@ void print_usage()
                "  --mag       path to the packaged hemerion_mmc5983ma_fmu.fmu (default: build-tree artifact;\n"
                "              no rate option either -- the part measures at the rate the flight computer\n"
                "              programs into Internal control 2, and on command during its bring-up)\n"
-               "  --imu-rate  IMU output data rate [Hz] (default 100)\n"
+               "  --imu-rate  IMU output data rate [Hz] (default 250)\n"
                "  --dyn-model u-blox dynModel code for the receiver's platform model (default -1 = no platform\n"
                "              envelope, leaving COCOM as the only limit; 8 = airborne <4 g, whose acceleration\n"
                "              limit trips on the second epoch of this flight and masks everything else)\n"

@@ -43,7 +43,7 @@ Forces:
   per step, and the step was 0.01 s. The same reason supports 250 Hz once the
   step is 4 ms.
 * The maintainer does not want one rate for PX4 and another for flight.
-* The filter keeps one snapshot of about 1.3 KB per IMU sample for late
+* The filter keeps one snapshot of the whole filter per IMU sample for late
   fixes. The host's 256 snapshots cover 2.55 s at 100 Hz, but only 1.02 s at
   250 Hz.
 * The magnetometer is not decoded by the GNC FMU. Its driver's blocking calls
@@ -115,10 +115,13 @@ barometer stays at its programmed rate.
   noise densities already agreed: 5e-3 m/s²/√Hz and 2e-4 rad/s/√Hz. Keeping
   the per-sample defaults would lower the noise density by 37 % at 250 Hz.
 * **History on the host.** 640 snapshots, which keeps the 2.55 s window.
-* **History on the target.** The same window would need about 830 KB, too
+* **History on the target.** The same window would need about 1.6 MB, too
   much for the STM32H743. The target build chooses a shorter history that
   covers its worst GNSS latency with margin; 128 snapshots give 0.5 s in
-  about 170 KB.
+  about 330 KB, 64 give 0.25 s in about 170 KB.
+* **Precision.** The filter keeps its state and its covariance factor in double.
+  In float32 it is overconfident, and the higher rate makes that worse
+  (:ref:`gnc_rate_250`). The STM32H743 computes double in hardware.
 * **Firmware.** ``ImuDrvTask`` and ``EkfTask`` move from 10 ms to 4 ms, a
   whole number of 1 ms ticks. Covariance prediction may still run less often
   than propagation if the timing budget needs it.
@@ -238,15 +241,16 @@ Consequences:
   target rises by up to the same factor and has not been measured.
 * The filter still starts from the true initial state, so a comparison with
   PX4 says nothing about alignment.
-* The open consistency defect in case 11 (position and yaw) is not addressed
-  here. Comparison results must mention it while it is open.
+* The consistency defect of case 11 (position and yaw) was float32 rounding and
+  is fixed with the change to double (:ref:`gnc_rate_250`).
 
 Implementation sequence
 -----------------------
 
 1. The contract pin and its checks. Done with this record.
-2. The switch to 250 Hz: step, noise densities, history, READMEs, baseline
-   and integration gate, with Aetherion's golden vectors.
+2. The switch to 250 Hz: step, noise densities, history, READMEs and
+   integration gate, and the filter in double. Done. Still to record at
+   250 Hz: the 50-seed campaign and Aetherion's golden vectors.
 3. IMU, barometer and GNSS outputs. Done.
 4. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008. Done for three seeds with a script
@@ -294,6 +298,13 @@ Checked on 2026-12-24, on Linux with GCC 14:
 * Two runs with one seed give identical samples.
 * PX4 v1.18.0 flew the F-16 on these samples for three seeds. See
   :ref:`gnc_px4_comparison`.
+* At an explicit 100 Hz, the build with the longer history and the density
+  defaults gives the same estimate, bit for bit, as the one before.
+* The integration gate passes at 250 Hz against the pinned Aetherion.
+* The four autopilot check-cases pass their reference checks at the 4 ms step.
+* Case 11 over 20 seeds at both rates. In float32 the filter was overconfident,
+  far more so at 250 Hz. In double, position, velocity and yaw are consistent
+  at both rates. See :ref:`gnc_rate_250`.
 
 Not checked: the Allan deviation of the published stream, the load on the
 target, and Windows.

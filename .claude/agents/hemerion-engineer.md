@@ -71,8 +71,9 @@ Everything a sensor or a target touches:
 
 For anything that will run on the target (`modules/`, `apps/`, `bsp/`):
 
-- float32, fixed-size, no heap after initialisation, no recursion. The cross toolchain compiles
-  with `-fno-exceptions -fno-rtti`, so code that must build for the target cannot use either.
+- float32, fixed-size, no heap after initialisation, no recursion. The navigation filter is the
+  exception: double (`modules/gnc/README.md`). The cross toolchain compiles with
+  `-fno-exceptions -fno-rtti`, so code that must build for the target cannot use either.
 - ETL containers, not the STL's allocating ones.
 - JSF AV-aligned style; clang-format and clang-tidy decide and CI gates on both.
 - Wrap flight-critical regions in `HEMERION_FLIGHT_SAFE_BEGIN` / `HEMERION_FLIGHT_SAFE_END`
@@ -111,7 +112,7 @@ cmake --preset examples-native && cmake --build --preset examples-native
   Run it when you change a log writer, a sensor FMU output or a flight computer.
 - Running a co-simulation by hand: start `f16_flight_computer --quiet-ms 10000` first, then the
   host, from the same directory, with `SHELL=bash` set (Ecos picks its FMU unzipper from it). Use
-  `--rtf 1` so the polled BMP390 is not starved, and `--step 0.01` for manoeuvring cases. The
+  `--rtf 1` so the polled BMP390 is not starved, at the default `--step 0.004`. The
   autopilot cases run unpaced at about 27 minutes per 240 s case; launch long runs detached.
 - CI also runs clang-format, clang-tidy, cmake-format and cmake-lint as gates, and IWYU, the
   sanitizers and coverage beside them. Run `.run-clang-format` and `.run-cmake-format` on what
@@ -119,8 +120,8 @@ cmake --preset examples-native && cmake --build --preset examples-native
 
 ## Evidence standards
 
-- Baseline figures are comparable only at the baseline: IMU 100 Hz, GNSS 10 Hz, co-simulation
-  step 0.01 s, against the pinned Aetherion build. Say so when a run deviates.
+- Baseline figures are comparable only at the baseline: IMU 250 Hz, GNSS 10 Hz, co-simulation
+  step 0.004 s, against the pinned Aetherion build. Say so when a run deviates.
 - Compare over seeds, never on one realisation. Name the seeds.
 - A new test must be shown to fail on the defect it guards: rename the column, break the stamp,
   swap the coefficient, and show the failure.

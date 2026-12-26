@@ -7,8 +7,8 @@
 """One small sensor-fusion integration case, end to end, as a gate.
 
 Flies NESC check-case 11 (F-16 trim, calm air) through the five sensor FMUs
-and the unmodified on-target drivers at the baseline rates -- IMU 100 Hz,
-GNSS 10 Hz, 0.01 s communication step -- for 20 simulated seconds with seed
+and the unmodified on-target drivers at the baseline rates -- IMU 250 Hz,
+GNSS 10 Hz, 0.004 s communication step -- for 20 simulated seconds with seed
 11, then hands the logs to Aetherion's reference filter:
 
   1. f16_flight_computer and f16_trim_cosim, paced at --rtf 1 (unpaced, the
@@ -101,16 +101,16 @@ PIN_FILE = REPO / "cmake" / "aetherion_plant_version.cmake"
 EXE = ".exe" if os.name == "nt" else ""
 
 # The case. Rates are the sensor-fusion baseline (TODO-sensor-fusion.md, step 4):
-# one IMU sample per 0.01 s step, a 10 Hz receiver whatever the step. case,
+# one IMU sample per 0.004 s step, a 10 Hz receiver whatever the step. case,
 # seed, stop_s and the turbulence keys are the gate's values and can be
 # overridden from the command line; the rest cannot.
 CASE = {
     "case": "11",
     "seed": 11,
     "stop_s": 20.0,
-    "step_s": 0.01,
+    "step_s": 0.004,
     "gps_period_s": 0.1,
-    "imu_rate_hz": 100.0,
+    "imu_rate_hz": 250.0,
     "rtf": 1.0,
     "replay_config": "nav-baro-gnss16",
     "turbulence_w20_mps": 0.0,

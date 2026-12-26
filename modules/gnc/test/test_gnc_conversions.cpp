@@ -215,9 +215,9 @@ void testInitialState()
   for (const auto& [k, value] : nonzero)
     want[k] = value;
   const auto P0 = initialCovarianceUpper(x, InitialSigma{});
-  // The state went through float32, so entries built from v and p carry its rounding: relative 1e-6.
+  // The state is double, so the entries built from v and p carry no float32 rounding (1e-6 while it was).
   for (std::size_t k = 0; k < kCovarianceUpperDim; ++k)
-    near(P0[k], want[k], 1e-6 * std::fmax(1e-3, std::fabs(want[k])), "P0 upper", k);
+    near(P0[k], want[k], 1e-9 * std::fmax(1e-3, std::fabs(want[k])), "P0 upper", k);
 
   // And back: the physical variances are the sigmas P0 was built from.
   const InitialSigma sigma;
@@ -243,7 +243,7 @@ void testGeodeticReadout()
       near(g[2], h, 1e-6, "ecef->geodetic height");
     }
 
-  // geodeticFromState inverts stateFromGeodetic to float32 state rounding.
+  // geodeticFromState inverts stateFromGeodetic. A float32 state would miss these limits by orders of magnitude.
   const LciFrame frame = kittyHawk();
   GeodeticState g;
   g.position = { 36.0195 * kDeg, -75.6741 * kDeg, 3052.5 };
@@ -254,14 +254,14 @@ void testGeodeticReadout()
   for (const double t : { 0.0, 0.25, 200.0 })
   {
     const GeodeticState back = geodeticFromState(frame, stateFromGeodetic(frame, g, t), t);
-    near(back.position.lat_rad, g.position.lat_rad, 1e-9, "readout latitude");  // 1e-9 rad: 6 mm
-    near(back.position.lon_rad, g.position.lon_rad, 1e-9, "readout longitude");
-    near(back.position.height_m, g.position.height_m, 0.01, "readout height");
+    near(back.position.lat_rad, g.position.lat_rad, 1e-13, "readout latitude");  // 1e-13 rad: 0.6 um
+    near(back.position.lon_rad, g.position.lon_rad, 1e-13, "readout longitude");
+    near(back.position.height_m, g.position.height_m, 1e-6, "readout height");
     for (std::size_t i = 0; i < 3; ++i)
-      near(back.v_ned[i], g.v_ned[i], 1e-3, "readout velocity", i);
-    near(back.yaw_rad, g.yaw_rad, 1e-6, "readout yaw");
-    near(back.pitch_rad, g.pitch_rad, 1e-6, "readout pitch");
-    near(back.roll_rad, g.roll_rad, 1e-6, "readout roll");
+      near(back.v_ned[i], g.v_ned[i], 1e-9, "readout velocity", i);
+    near(back.yaw_rad, g.yaw_rad, 1e-12, "readout yaw");
+    near(back.pitch_rad, g.pitch_rad, 1e-12, "readout pitch");
+    near(back.roll_rad, g.roll_rad, 1e-12, "readout roll");
   }
 }
 

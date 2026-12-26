@@ -8,8 +8,8 @@ name: Step 7 log batch (NESC cases, turbulence, over seeds)
 # GNSS fix, barometer below its rated floor), 13.1 (barometer bias in the
 # climb), 13.3 and 13.4 (heading observability); 13.2 is accepted too -- with
 # Dryden turbulence, one job per case and seed, at the sensor-fusion baseline,
-# which is fixed here and not an input: IMU 100 Hz, GNSS 10 Hz (--gps-period
-# 0.1), --step 0.01, --rtf 1, against the Aetherion commit pinned in
+# which is fixed here and not an input: IMU 250 Hz, GNSS 10 Hz (--gps-period
+# 0.1), --step 0.004, --rtf 1, against the Aetherion commit pinned in
 # cmake/aetherion_plant_version.cmake. 11 and 12 fly f16_trim_cosim, 13.x
 # f16_autopilot_cosim (with the same f16_flight_computer). Every sensor runs
 # at its FMU's defaults, the GNSS velocity error model included: no receiver
@@ -421,7 +421,7 @@ jobs:
               "seed": int(os.environ["SEED"]),
               "duration_s": float(os.environ["DURATION_S"]),
               "seed_convention": "the case's host --seed N and --turbulence-seed N for matrix seed N",
-              "baseline": "IMU 100 Hz, GNSS 10 Hz (--gps-period 0.1), --step 0.01, --rtf 1 (fixed, not inputs); "
+              "baseline": "IMU 250 Hz, GNSS 10 Hz (--gps-period 0.1), --step 0.004, --rtf 1 (fixed, not inputs); "
                           "every sensor FMU at its defaults (no receiver option passed)",
           }
           with open("environment.json", "w", encoding="utf-8") as out:

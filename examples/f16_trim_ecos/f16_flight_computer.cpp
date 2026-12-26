@@ -174,7 +174,7 @@ struct Options
   hemerion::sensors::imu::ImuRange imu_range = hemerion::sensors::imu::ImuRange::k2000DpsPm40G;
   double fix_period_s = 0.1;   // co-sim communication step; maps fix index -> sim time for the CSV
   int print_every = 50;        // console line every N fixes (50 = every 5 s of sim time at 10 Hz)
-  int imu_print_every = 1000;  // console line every N IMU samples (1000 = every 10 s at 100 Hz)
+  int imu_print_every = 2500;  // console line every N IMU samples (2500 = every 10 s at 250 Hz)
   int baro_print_every = 500;  // console line every N baro conversions (500 = every 10 s at 50 Hz)
   int mag_print_every = 500;   // console line every N magnetometer samples
   long quiet_ms = 3000;        // exit after this long with no sensor data, once at least one sample arrived

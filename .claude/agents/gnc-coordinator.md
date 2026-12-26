@@ -96,7 +96,7 @@ Do not pass an engineer's claim onward unchecked. When a report comes back:
 ## Evidence standards you enforce
 
 - Filter comparisons are over seeds, never one realisation.
-- Baseline figures are quoted at the baseline (IMU 100 Hz, GNSS 10 Hz, 0.01 s step, pinned
+- Baseline figures are quoted at the baseline (IMU 250 Hz, GNSS 10 Hz, 0.004 s step, pinned
   Aetherion build) or labelled as not comparable.
 - A new test is shown to fail on the defect it guards.
 - A number already quoted in a README, the docs or a paper is re-measured before it is changed.
