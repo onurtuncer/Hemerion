@@ -45,7 +45,8 @@ Not built:
   (3), accelerometer bias (3), barometer bias (1, metres of pressure altitude,
   random walk). Updates: GNSS position, GNSS velocity, barometer.
 - **No magnetometer in the filter** until replay equivalence (step 9) has
-  passed once. The drivers, calibration and WMM stay as they are.
+  passed once. The drivers, calibration and WMM stay as they are. It passed
+  2026-12-03; Onur asked for the magnetometer on 2026-12-24, see step 11.
 
 ## Decided (2026-10-19)
 
@@ -523,7 +524,8 @@ nothing, so defaults stay bit-identical.
       replay side.
 - [x] Logged by all three hosts as truth columns (`with_drawn_errors()` in
       `examples/common/environment.hpp`), every step.
-- Deferred with the magnetometer: drawn hard iron and soft iron.
+- Hard and soft iron: the MMC5983MA FMU draws both; `--mag-hard-iron` and
+  `--mag-soft-iron` set their size. Not logged as truth columns yet.
 
 ### Step 4 — Reconcile the rates
 
@@ -756,7 +758,21 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 - [ ] **Check-cases 13.x flown at the old 0.01 s step** had the ailerons at their
       stops for about 70 % of the run and still passed. Their logs excite the
       filter differently from a clean flight. Fly again what is kept from them.
-- [ ] Yaw from the magnetometer: heading is the weak point of the closed loop.
+- [x] Magnetometer in the filter: configuration `nav-baro-gnss-mag19` (19 error
+      states, hash `0x2a3fc7a1274420d5`, Aetherion PR #183), `addMagnetometer()`,
+      and the MMC5983MA in `gnc.fmu` with `--gnc-mag`. Off by default.
+      `doc/explanation/gnc_navigation.rst`, "The magnetometer".
+- [ ] The 19-state filter needs a third more instructions at its peak (0.97
+      million, budget 4) than the 16-state one. Decide the replay budget on a
+      board; 3 lowers the peak by about a fifth.
+- [ ] **Soft iron before the magnetometer is flown.** 2 % of it, uncorrected,
+      gives a heading error of 1.2 deg under a sigma of 0.08 deg after turns
+      (case 13.3). Correct it with `MagneticCalibration` before the filter, or
+      raise `mag_bias_walk` and lose most of the gain.
+- [ ] Magnetometer, still open: on by default or not; `f16_flight_computer
+      --nav-config` does not fuse it; drawn hard iron as a truth
+      column, for the bias ANEES; re-deliver the generated C from the merge
+      commit of Aetherion PR #183.
 - [ ] IMU scale and misalignment errors are not in the filter. In the 4 g turns
       0.2 % and 1 mrad raise the velocity error from 0.035 to 0.149 m/s rms.
 - [ ] Innovation gating and sensor health, through `modules/fault`.
@@ -782,9 +798,7 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 
 ## Deferred
 
-- Magnetometer in the filter (hard iron, soft iron, declination): after
-  step 9 passes. `MagneticCalibration` and `WorldMagneticModel` are ready for
-  it.
+- Soft iron in the filter, as a state or by calibration on the ground.
 - Second vehicle configuration (rocket): after step 9.
 - FIR group delay: `hemerion-rtl` is not a submodule on `main` and no FIR is
   in the sensor chain. When one enters, its group delay must be declared to

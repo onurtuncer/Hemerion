@@ -52,7 +52,7 @@ Everything a sensor or a target touches:
 - **The hash gates the contract test.** Replay equivalence must refuse to run when the hash in the
   golden vectors differs from the hash compiled into the module.
 - **The 15-state quaternion EKF is superseded.** Do not build on it or revive it.
-- **No magnetometer in the filter** until replay equivalence (step 9) has passed once.
+- **The magnetometer is in the filter** (`nav-baro-gnss-mag19`, 2026-12-24) but off by default in the hosts.
 - **Never initialise or aid heading from GNSS course.** It was measured 2.28 degrees off yaw in a
   10 m/s crosswind.
 - **The log contract is pinned.** Every name Aetherion's replay binds is written from

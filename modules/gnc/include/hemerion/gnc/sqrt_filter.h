@@ -36,9 +36,9 @@ namespace hemerion::gnc
 {
 
 /// Dimensions of the one generated configuration this build was made with.
-inline constexpr std::size_t kErrorDim = 16;
-inline constexpr std::size_t kNoiseDim = 13;
-inline constexpr std::size_t kStateDim = 22;
+inline constexpr std::size_t kErrorDim = 19;
+inline constexpr std::size_t kNoiseDim = 16;
+inline constexpr std::size_t kStateDim = 25;
 inline constexpr std::size_t kFrameDim = 12;
 
 /// Hash of the configuration descriptor the generated code was made from (HEMERION_EKF_CONFIG_HASH).
@@ -50,8 +50,9 @@ enum class SensorId : std::uint8_t
   kGnssPosition,
   kGnssVelocity,
   kBarometer,
+  kMagnetometer,
 };
-inline constexpr std::size_t kSensorCount = 3;
+inline constexpr std::size_t kSensorCount = 4;
 
 /// A gate limit that never trips: every finite NIS passes.
 inline constexpr float kNoGate = std::numeric_limits<float>::infinity();
@@ -96,6 +97,10 @@ public:
   UpdateResult updateGnssVelocity(const float* y, const float* measCov, float gateNis = kNoGate);
   /// Pressure altitude [m] and its sigma [m].
   UpdateResult updateBarometer(float y_m, float sigma_m, float gateNis = kNoGate);
+  /// Magnetic field in body axes (3) [uT], the reference field in LCI at the estimate (3) [uT], and the noise sigma per
+  /// axis [uT].
+  UpdateResult
+  updateMagnetometer(const float* yBody_ut, const double* refFieldLci_ut, float sigma_ut, float gateNis = kNoGate);
 
   /// How often the gate has stopped this sensor's measurements, since initialise().
   [[nodiscard]] const SensorHealthCounters& health(SensorId sensor) const

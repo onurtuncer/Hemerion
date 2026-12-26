@@ -38,8 +38,16 @@
 /// measurement contract, version 1 (interfaces/px4_measurement_v1.json, owned by Aetherion); a value is published as
 /// decoded, before the filter gates, rewinds or refuses it, and the estimate does not depend on these outputs.
 ///
-/// Not here: the magnetometer (not in the filter yet; leave its FMU's bring-up timeout at 0), alignment, fault
-/// logic, and any file output -- an FMU's results are its outputs, which the host logs.
+/// **Magnetometer.** Off by default. With `use_magnetometer` = 1 the FMU also drives the MMC5983MA. That part's
+/// bring-up measures twice and waits for each result, and its FMU answers only inside its own first step, so the
+/// driver's probe() runs on a thread of its own from initialisation to this FMU's first step; the part's FMU holds that
+/// step for it (its `bring_up_timeout_s` must be above 0), and everything takes effect at the start time. The part has
+/// no clock of its own: a reading is stamped with the end of the step it is read in, less `mag_latency_s`. The
+/// reference field is the World Magnetic Model's at the newest GNSS fix. `mag_sigma_ut` = 0 publishes the readings
+/// without giving them to the filter.
+///
+/// Not here: alignment, magnetic calibration (hard iron is a filter state, soft iron is not corrected), fault logic,
+/// and any file output -- an FMU's results are its outputs, which the host logs.
 
 #include "hemerion/gnc/geodesy.h"
 #include "hemerion/gnc/lci_frame.h"
@@ -53,6 +61,10 @@
 #include "Hemerion/imu/imu_conversion.h"
 #include "Hemerion/imu/imu_spi_driver.h"
 #include "Hemerion/imu/imu_types.h"
+#include "Hemerion/mag/mag_types.h"
+#include "Hemerion/mag/mmc5983ma/mmc5983ma_driver.h"
+#include "Hemerion/mag/mmc5983ma/mmc5983ma_registers.h"
+#include "Hemerion/mag/world_magnetic_model.h"
 
 #include <hemerion/sim/i2c_shm/i2c_shm_link.h>
 #include <hemerion/sim/spi_shm/spi_shm_link.h>
@@ -62,6 +74,7 @@
 #include <fmu4cpp/fmu_except.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -99,12 +112,25 @@ using sensors::imu::ImuSample;
 using sensors::imu::ImuSpiBus;
 using sensors::imu::ImuSpiDriver;
 using sensors::imu::ImuSpiError;
+using sensors::mag::MagSample;
+using sensors::mag::WmmError;
+using sensors::mag::WmmField;
+using sensors::mag::WorldMagneticModel;
+using sensors::mag::mmc5983ma::kMmc5983maI2cAddress;
+using sensors::mag::mmc5983ma::Mmc5983maConfig;
+using sensors::mag::mmc5983ma::Mmc5983maDriver;
+using sensors::mag::mmc5983ma::Mmc5983maError;
+using sensors::mag::mmc5983ma::Mmc5983maI2cBus;
+using sensors::mag::mmc5983ma::Mmc5983maReadResult;
 using sim::i2c_shm::I2cShmController;
 using sim::spi_shm::SpiShmController;
 using sim::udp_bridge::UdpReceiver;
 
 constexpr double kDeg = std::numbers::pi / 180.0;
 constexpr double kSensortimeWrap_s = 512.0;
+/// Where the magnetometer bias starts in the state and in the error vector: its variables are registered apart.
+constexpr std::size_t kFirstMagState = kStateDim - 3;
+constexpr std::size_t kFirstMagError = kErrorDim - 3;
 /// A transfer a live peripheral does not answer within this is a hung part, not a busy one.
 constexpr auto kTransferTimeout = std::chrono::milliseconds(1000);
 
@@ -178,6 +204,39 @@ private:
   I2cShmController& controller_;
 };
 
+/// Mmc5983maI2cBus over the shared-memory I2C bus.
+class ShmMagBus final : public Mmc5983maI2cBus
+{
+public:
+  explicit ShmMagBus(I2cShmController& controller) : controller_(controller) {}
+
+  bool write_register(std::uint8_t reg, std::uint8_t value) override
+  {
+    const std::array<std::uint8_t, 2> frame = { reg, value };
+    return controller_.transaction(kMmc5983maI2cAddress, frame.data(), frame.size(), nullptr, 0, kTransferTimeout) ==
+           I2cShmController::Result::kOk;
+  }
+
+  bool read_registers(std::uint8_t reg, std::uint8_t* out, std::size_t count) override
+  {
+    return controller_.transaction(kMmc5983maI2cAddress, &reg, 1, out, count, kTransferTimeout) ==
+           I2cShmController::Result::kOk;
+  }
+
+  void delay_ms(std::uint32_t milliseconds) override
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+  }
+
+  /// Not used: the FMU stamps a reading itself, in simulation time.
+  [[nodiscard]] std::uint64_t now_us() const override { return 0; }
+
+  [[nodiscard]] bool interrupt_line() const override { return controller_.interrupt_line(); }
+
+private:
+  I2cShmController& controller_;
+};
+
 }  // namespace
 
 /// @brief Co-simulation slave running the flight computer's sensor ingest and navigation filter.
@@ -194,9 +253,16 @@ public:
     register_estimate();
     register_diagnostics();
     register_replay();
+    register_magnetometer();
     // Last, so that the value references of everything above are the ones hosts already use.
     register_measurements();
   }
+
+  ~GncFmu() override { release(); }
+  GncFmu(const GncFmu&) = delete;
+  GncFmu& operator=(const GncFmu&) = delete;
+  GncFmu(GncFmu&&) = delete;
+  GncFmu& operator=(GncFmu&&) = delete;
 
   /// Attaches to the three sensor links and brings the parts up -- before the first step, which the IMU's and the
   /// BMP390's FMUs hold until a controller has. Not in the constructor: the build-time modelDescription.xml generator
@@ -241,6 +307,10 @@ public:
     }
     gps_driver_ = std::make_unique<GpsDriver>(GpsProtocol::kUbx);
     debugLog(fmiOK, "[hemerion_gnc_fmu] IMU and BMP390 up, GPS on UDP " + std::to_string(gps_port_));
+    if (use_magnetometer_ != 0)
+    {
+      start_magnetometer(wait);
+    }
   }
 
   /// Releases the links. The parts keep their buses; the sensor FMUs power them down.
@@ -255,6 +325,11 @@ public:
     imu_out_ = {};
     baro_out_ = {};
     gnss_out_ = {};
+    mag_out_ = {};
+    mag_samples_ = 0;
+    mag_nis_mean_ = 0.0;
+    unhealthy_mag_ = 0;
+    field_time_s_ = -1.0;
     // The epoch index is the GNSS validity time: a restarted run counts its epochs from one again.
     epochs_ = 0;
     nis_sum_ = {};
@@ -263,7 +338,7 @@ public:
   }
 
 protected:
-  bool do_step(double /*dt*/) override
+  bool do_step(double dt) override
   {
     if (!gps_driver_)
     {
@@ -275,6 +350,7 @@ protected:
       // every model has left initialisation, and a plant may only compute its initial outputs on leaving it, so the
       // hand-over is first valid now. The filter's clock starts at the start time regardless.
       start_filter();
+      finish_magnetometer_bring_up();
       debugLog(fmiOK,
                "[hemerion_gnc_fmu] Navigation filter started from the handed-over state at t = " +
                    std::to_string(start_time_s_) + " s");
@@ -283,6 +359,7 @@ protected:
     // step reach it, so only a measurement that really arrived late (receiver latency) costs a rewind.
     drain_gps();
     poll_baro();
+    poll_magnetometer(currentTime() + dt);
     poll_imu();
     publish();
     return true;
@@ -308,11 +385,11 @@ private:
     parameter("gnss_horizontal_sigma_m", &gnss_horizontal_sigma_m_, "Used when a fix carries no hAcc [m]");
     parameter("gnss_vertical_sigma_m", &gnss_vertical_sigma_m_, "Used when a fix carries no vAcc [m]");
     parameter("gnss_speed_sigma_m_s", &gnss_speed_sigma_m_s_, "Used when a fix carries no sAcc [m/s]");
-    parameter("gyro_noise_density", density_.data(), "Gyro white noise density [rad/s/sqrt(Hz)]");
-    parameter("accel_noise_density", &density_[1], "Accelerometer white noise density [m/s^2/sqrt(Hz)]");
-    parameter("gyro_bias_walk", &density_[2], "Gyro bias random walk [rad/s/sqrt(s)]");
-    parameter("accel_bias_walk", &density_[3], "Accelerometer bias random walk [m/s^2/sqrt(s)]");
-    parameter("baro_bias_walk", &density_[4], "Barometer bias random walk [m/sqrt(s)]");
+    parameter("gyro_noise_density", &noise_.gyro, "Gyro white noise density [rad/s/sqrt(Hz)]");
+    parameter("accel_noise_density", &noise_.accel, "Accelerometer white noise density [m/s^2/sqrt(Hz)]");
+    parameter("gyro_bias_walk", &noise_.gyroBiasWalk, "Gyro bias random walk [rad/s/sqrt(s)]");
+    parameter("accel_bias_walk", &noise_.accelBiasWalk, "Accelerometer bias random walk [m/s^2/sqrt(s)]");
+    parameter("baro_bias_walk", &noise_.baroBiasWalk, "Barometer bias random walk [m/sqrt(s)]");
     parameter("gate_nis_gnss",
               &gate_nis_gnss_,
               "Innovation gate on GNSS position and velocity: NIS above this is not applied (3 dof; 16.27 is the 0.1 % "
@@ -378,21 +455,21 @@ private:
 
     // The filter's own state and sigmas, named as the columns of nav_estimate.csv (examples/common/log_contract.hpp)
     // so a host can write that log -- and compare_navigation.py read it -- unchanged.
-    constexpr std::array<const char*, kStateDim> kState = {
+    constexpr std::array<const char*, kFirstMagState> kState = {
       "r00",        "r01",        "r02",       "r10",       "r11",       "r12",      "r20",   "r21",
       "r22",        "v_x_m_s",    "v_y_m_s",   "v_z_m_s",   "p_x_m",     "p_y_m",    "p_z_m", "bg_x_rad_s",
       "bg_y_rad_s", "bg_z_rad_s", "ba_x_m_s2", "ba_y_m_s2", "ba_z_m_s2", "b_baro_m",
     };
-    constexpr std::array<const char*, kErrorDim> kSigma = {
+    constexpr std::array<const char*, kFirstMagError> kSigma = {
       "sig_att_x_rad", "sig_att_y_rad", "sig_att_z_rad", "sig_v_x_m_s",    "sig_v_y_m_s",    "sig_v_z_m_s",
       "sig_p_x_m",     "sig_p_y_m",     "sig_p_z_m",     "sig_bg_x_rad_s", "sig_bg_y_rad_s", "sig_bg_z_rad_s",
       "sig_ba_x_m_s2", "sig_ba_y_m_s2", "sig_ba_z_m_s2", "sig_b_baro_m",
     };
-    for (std::size_t i = 0; i < kStateDim; ++i)
+    for (std::size_t i = 0; i < kState.size(); ++i)
     {
       output(kState[i], &state_[i], "Filter state in the launch-centred inertial frame (nav_estimate.csv column)");
     }
-    for (std::size_t i = 0; i < kErrorDim; ++i)
+    for (std::size_t i = 0; i < kSigma.size(); ++i)
     {
       output(kSigma[i], &sigma_out_[i], "Filter sigma in physical coordinates (nav_estimate.csv column)");
     }
@@ -492,6 +569,64 @@ private:
     real("gnss_h_acc_m", &gnss_out_.h_acc_m, "Receiver-reported horizontal accuracy, 1 sigma [m]");
     real("gnss_v_acc_m", &gnss_out_.v_acc_m, "Receiver-reported vertical accuracy, 1 sigma [m]");
     real("gnss_s_acc_m_s", &gnss_out_.s_acc_m_s, "Receiver-reported speed accuracy, 1 sigma [m/s]");
+
+    // Present in every build, at count 0 while the part is not driven.
+    integer("mag_count", &mag_out_.count, "Magnetometer readings decoded so far");
+    real("mag_t_s", &mag_out_.t_s, "Validity time of the newest reading [s]");
+    real("mag_x_ut", mag_out_.b_ut.data(), "Decoded magnetic field, body x (forward) [uT]");
+    real("mag_y_ut", &mag_out_.b_ut[1], "Decoded magnetic field, body y (right) [uT]");
+    real("mag_z_ut", &mag_out_.b_ut[2], "Decoded magnetic field, body z (down) [uT]");
+  }
+
+  void register_magnetometer()
+  {
+    register_integer("use_magnetometer", &use_magnetometer_)
+        .setCausality(causality_t::PARAMETER)
+        .setVariability(variability_t::FIXED)
+        .setDescription("1: drive the MMC5983MA and fuse it; its FMU must be stepped before this one, with its "
+                        "bring_up_timeout_s above 0. 0: leave the part alone");
+    const auto parameter = [this](const char* name, double* value, const char* description) {
+      register_real(name, value)
+          .setCausality(causality_t::PARAMETER)
+          .setVariability(variability_t::FIXED)
+          .setDescription(description);
+    };
+    parameter("mag_date_year", &mag_date_year_, "Date of the reference field, World Magnetic Model [decimal year]");
+    parameter("mag_sigma_ut",
+              &mag_sigma_ut_,
+              "Field noise per axis given to the filter [uT]. 0: readings are published, not fused");
+    parameter(
+        "mag_latency_s", &mag_latency_s_, "Age of the field in a reading at the end of the step it is read in [s]");
+    parameter("mag_bias_walk", &noise_.magBiasWalk, "Magnetometer bias random walk [uT/sqrt(s)]");
+    parameter("init_sigma_mag_bias_ut", &sigma_.magBias_ut, "Initial magnetometer bias sigma [uT]");
+    parameter("gate_nis_mag",
+              &gate_nis_mag_,
+              "Innovation gate on the magnetometer: NIS above this is not applied (3 dof). 0: no gate");
+
+    const auto integer = [this](const char* name, int* value, const char* description) {
+      register_integer(name, value)
+          .setCausality(causality_t::OUTPUT)
+          .setVariability(variability_t::DISCRETE)
+          .setInitial(initial_t::CALCULATED)
+          .setDescription(description);
+    };
+    const auto real = [this](const char* name, double* value, const char* description) {
+      register_real(name, value)
+          .setCausality(causality_t::OUTPUT)
+          .setVariability(variability_t::DISCRETE)
+          .setInitial(initial_t::CALCULATED)
+          .setDescription(description);
+    };
+    constexpr std::array<const char*, 3> kBias = { "b_mag_x_ut", "b_mag_y_ut", "b_mag_z_ut" };
+    constexpr std::array<const char*, 3> kSigma = { "sig_b_mag_x_ut", "sig_b_mag_y_ut", "sig_b_mag_z_ut" };
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      real(kBias[i], &state_[kFirstMagState + i], "Estimated magnetometer bias, body axes (nav_estimate.csv column)");
+      real(kSigma[i], &sigma_out_[kFirstMagError + i], "Its sigma (nav_estimate.csv column)");
+    }
+    integer("mag_samples", &mag_samples_, "Magnetometer readings handed to the filter");
+    real("nis_mean_mag", &mag_nis_mean_, "Mean NIS of the magnetometer updates so far (expected 3)");
+    integer("unhealthy_mag", &unhealthy_mag_, "1 while the magnetometer is gated, over and over");
   }
 
   // ---- the loop --------------------------------------------------------------------------------------------------
@@ -503,12 +638,7 @@ private:
     init_.position.lon_rad = init_lon_deg_ * kDeg;
     // Era zero at the start time: the filter's clock is simulation time minus the start time.
     const SquareRootFilter::State x0 = stateFromGeodetic(frame, init_, 0.0);
-    etl::array<double, kNoiseDim> qc{};
-    for (std::size_t i = 0; i < 12; ++i)
-    {
-      qc[i] = density_[i / 3] * density_[i / 3];
-    }
-    qc[12] = density_[4] * density_[4];
+    const etl::array<double, kNoiseDim> qc = processNoiseDiagonal(noise_);
     filter_ = std::make_unique<Filter>();
     GateConfig gate;
     if (gate_nis_gnss_ > 0.0)
@@ -519,6 +649,10 @@ private:
     if (gate_nis_baro_ > 0.0)
     {
       gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kBarometer)] = static_cast<float>(gate_nis_baro_);
+    }
+    if (gate_nis_mag_ > 0.0)
+    {
+      gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kMagnetometer)] = static_cast<float>(gate_nis_mag_);
     }
     gate.unhealthyAfter = static_cast<std::uint32_t>(gate_unhealthy_after_ > 0 ? gate_unhealthy_after_ : 0);
     filter_->setGate(gate);
@@ -571,6 +705,7 @@ private:
         reading.v_ned = { fix_.vel_north_mps, fix_.vel_east_mps, fix_.vel_down_mps };
         reading.speedSigma_m_s = fix_.speed_accuracy_mps > 0.0F ? fix_.speed_accuracy_mps : gnss_speed_sigma_m_s_;
         // The epoch index is the validity time, as in the flight computer: epoch 1 is the start-time position.
+        refresh_reference_field(static_cast<double>(epochs_ - 1) * fix_period_s_, reading.position);
         (void)filter_->addGnss(static_cast<double>(epochs_ - 1) * fix_period_s_, reading);
         ++counters_.gnss_fixes;
         drain_updates();
@@ -659,6 +794,96 @@ private:
     }
   }
 
+  /// Attaches to the magnetometer's bus and starts its bring-up on a thread; see the file comment for why.
+  void start_magnetometer(std::chrono::milliseconds wait)
+  {
+    if (!WorldMagneticModel::covers(mag_date_year_))
+    {
+      throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] mag_date_year is outside the World Magnetic Model's validity");
+    }
+    mag_i2c_ =
+        I2cShmController::attach_within(bus_name("HEMERION_MMC5983MA_FMU_I2C_BUS", "hemerion_mmc5983ma_i2c"), wait);
+    if (!mag_i2c_)
+    {
+      throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] No MMC5983MA on its I2C bus -- add this FMU after the sensor "
+                                 "FMUs");
+    }
+    mag_bus_ = std::make_unique<ShmMagBus>(*mag_i2c_);
+    mag_driver_ = std::make_unique<Mmc5983maDriver>(*mag_bus_);
+    mag_bring_up_error_ = Mmc5983maError::kMeasurementTimeout;
+    mag_cancel_ = false;
+    mag_bring_up_ = std::thread([this, deadline = std::chrono::steady_clock::now() + wait] {
+      // A measurement times out while the master has not reached the part's first step: start over, as a flight
+      // computer does. Every attempt resets the part, and its FMU restarts its noise stream at each reset.
+      while (mag_bring_up_error_ != Mmc5983maError::kNone && !mag_cancel_ &&
+             std::chrono::steady_clock::now() < deadline)
+      {
+        mag_bring_up_error_ = mag_driver_->probe(Mmc5983maConfig{});
+      }
+    });
+  }
+
+  /// The part's FMU has stepped, so its bring-up is over one way or the other.
+  void finish_magnetometer_bring_up()
+  {
+    if (!mag_bring_up_.joinable())
+    {
+      return;
+    }
+    mag_bring_up_.join();
+    if (mag_bring_up_error_ != Mmc5983maError::kNone)
+    {
+      throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] MMC5983MA bring-up failed: is its FMU stepped before this one, "
+                                 "with bring_up_timeout_s above 0?");
+    }
+    refresh_reference_field(0.0, init_.position);
+  }
+
+  /// The World Magnetic Model at `position`, at most once a second: the field changes by some 0.03 uT per kilometre.
+  void refresh_reference_field(double t_s, const GeodeticPosition& position)
+  {
+    if (!mag_driver_ || (field_time_s_ >= 0.0 && t_s < field_time_s_ + 1.0))
+    {
+      return;
+    }
+    WmmField field;
+    if (WorldMagneticModel::field_ned(
+            position.lat_rad / kDeg, position.lon_rad / kDeg, position.height_m, mag_date_year_, field) ==
+        WmmError::kNone)
+    {
+      reference_ned_ut_ = { field.north_nt * 1e-3, field.east_nt * 1e-3, field.down_nt * 1e-3 };
+      field_time_s_ = t_s;
+    }
+  }
+
+  void poll_magnetometer(double step_end_s)
+  {
+    if (!mag_driver_)
+    {
+      return;
+    }
+    // The part keeps only its newest measurement, and measures at most once per step.
+    MagSample sample;
+    if (mag_driver_->read_sample(sample) != Mmc5983maReadResult::kSample)
+    {
+      return;
+    }
+    ++mag_out_.count;
+    mag_out_.t_s = step_end_s - mag_latency_s_;
+    mag_out_.b_ut = { sample.mag_x_ut, sample.mag_y_ut, sample.mag_z_ut };
+    if (!(mag_sigma_ut_ > 0.0) || field_time_s_ < 0.0)
+    {
+      return;
+    }
+    MagReading reading;
+    reading.field_ut = { sample.mag_x_ut, sample.mag_y_ut, sample.mag_z_ut };
+    reading.reference_ned_ut = reference_ned_ut_;
+    reading.sigma_ut = static_cast<float>(mag_sigma_ut_);
+    (void)filter_->addMagnetometer(filter_time(mag_out_.t_s), reading);
+    ++mag_samples_;
+    drain_updates();
+  }
+
   void drain_updates()
   {
     for (const AppliedUpdate& u : filter_->appliedUpdates())
@@ -670,7 +895,7 @@ private:
       const auto kind = static_cast<std::size_t>(u.kind);
       nis_sum_[kind] += static_cast<double>(u.result.nis);
       ++nis_count_[kind];
-      if (u.kind != MeasurementKind::kBarometer)
+      if (u.kind == MeasurementKind::kGnssPosition || u.kind == MeasurementKind::kGnssVelocity)
       {
         gnss_delay_max_s_ = std::fmax(gnss_delay_max_s_, u.appliedAtImu_s - u.t_s);
       }
@@ -709,6 +934,9 @@ private:
     {
       counters_.unhealthy[k] = filter_->sensorHealth(static_cast<MeasurementKind>(k)).unhealthy ? 1 : 0;
     }
+    unhealthy_mag_ = filter_->sensorHealth(MeasurementKind::kMagnetometer).unhealthy ? 1 : 0;
+    constexpr auto kMag = static_cast<std::size_t>(MeasurementKind::kMagnetometer);
+    mag_nis_mean_ = nis_count_[kMag] > 0 ? nis_sum_[kMag] / static_cast<double>(nis_count_[kMag]) : 0.0;
     counters_.too_old = static_cast<int>(c.measurementsTooOld);
     counters_.rewinds = static_cast<int>(c.rewinds);
     replaying_ = filter_->replaying() ? 1 : 0;
@@ -720,6 +948,14 @@ private:
 
   void release()
   {
+    if (mag_bring_up_.joinable())
+    {
+      mag_cancel_ = true;
+      mag_bring_up_.join();
+    }
+    mag_driver_.reset();
+    mag_bus_.reset();
+    mag_i2c_.reset();
     baro_driver_.reset();
     baro_bus_.reset();
     imu_driver_.reset();
@@ -744,7 +980,12 @@ private:
   double gate_nis_baro_ = 0.0;
   int gate_unhealthy_after_ = 10;
   int replay_intervals_per_step_ = 0;  ///< 0: at once
-  std::array<double, 5> density_ = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
+  NoiseDensity noise_;
+  int use_magnetometer_ = 0;
+  double mag_date_year_ = WorldMagneticModel::kValidFromYear;
+  double mag_sigma_ut_ = static_cast<double>(MagReading{}.sigma_ut);
+  double mag_latency_s_ = 0.004;
+  double gate_nis_mag_ = 0.0;
   InitialSigma sigma_;
   int gps_port_ = 5762;
   int imu_range_dps_ = 2000;
@@ -810,6 +1051,16 @@ private:
     double s_acc_m_s = 0.0;
   } gnss_out_;
 
+  struct MagOut
+  {
+    int count = 0;
+    double t_s = 0.0;
+    std::array<double, 3> b_ut{};
+  } mag_out_;
+  int mag_samples_ = 0;
+  double mag_nis_mean_ = 0.0;
+  int unhealthy_mag_ = 0;
+
   // ---- the board ----
   double start_time_s_ = 0.0;
   sensors::imu::ImuRange imu_range_ = sensors::imu::ImuRange::k2000DpsPm40G;
@@ -821,6 +1072,14 @@ private:
   std::unique_ptr<ShmBaroBus> baro_bus_;
   std::unique_ptr<Bmp390Driver> baro_driver_;
   std::unique_ptr<GpsDriver> gps_driver_;
+  std::optional<I2cShmController> mag_i2c_;
+  std::unique_ptr<ShmMagBus> mag_bus_;
+  std::unique_ptr<Mmc5983maDriver> mag_driver_;
+  std::thread mag_bring_up_;  ///< runs from exit_initialisation_mode() to the first step
+  std::atomic<bool> mag_cancel_{ false };
+  Mmc5983maError mag_bring_up_error_ = Mmc5983maError::kNone;  ///< the thread's until it is joined
+  Vec3 reference_ned_ut_{};
+  double field_time_s_ = -1.0;  ///< when reference_ned_ut_ was evaluated; negative: not yet
   std::array<std::uint8_t, 2048> datagram_{};
   std::array<ImuRawSample, 64> imu_batch_{};
   GpsFix fix_;
@@ -828,8 +1087,8 @@ private:
 
   // ---- the filter ----
   std::unique_ptr<Filter> filter_;
-  std::array<double, 3> nis_sum_{};
-  std::array<long, 3> nis_count_{};
+  std::array<double, kSensorCount> nis_sum_{};  ///< indexed by SensorId
+  std::array<long, kSensorCount> nis_count_{};
 };
 
 }  // namespace hemerion::gnc::fmu

@@ -121,9 +121,29 @@ struct GeodeticState
 /// (biases are not part of it).
 [[nodiscard]] GeodeticState geodeticFromState(const LciFrame& frame, const SquareRootFilter::State& x, double t_s);
 
+/// A magnetic field given in the local NED axes, resolved in LCI at the state's position at time t: the reference field
+/// SquareRootFilter::updateMagnetometer() takes. Units pass through. Aetherion's MeasurementModels::nedToLci.
+[[nodiscard]] Vec3
+magneticFieldLci(const LciFrame& frame, const SquareRootFilter::State& x, const Vec3& field_ned, double t_s);
+
+/// Continuous process-noise densities. The defaults are Aetherion's replay defaults (ReplayOptions::noise) for
+/// Hemerion's IMU, whatever its rate; the magnetometer bias walk is Hemerion's (doc/explanation/gnc_navigation.rst).
+struct NoiseDensity
+{
+  double gyro = 2e-4;           ///< [rad/s/sqrt(Hz)]
+  double accel = 5e-3;          ///< [m/s^2/sqrt(Hz)]
+  double gyroBiasWalk = 2e-6;   ///< [rad/s/sqrt(s)]
+  double accelBiasWalk = 2e-5;  ///< [m/s^2/sqrt(s)]
+  double baroBiasWalk = 0.05;   ///< [m/sqrt(s)]
+  double magBiasWalk = 1e-3;    ///< [uT/sqrt(s)]
+};
+
+/// The filter's qcDiag: the densities squared, in the generated configuration's noise order.
+[[nodiscard]] etl::array<double, kNoiseDim> processNoiseDiagonal(const NoiseDensity& density);
+
 /// One-sigma uncertainties of an initial state, in physical coordinates: world-frame (LCI) attitude error, velocity
 /// and position errors, then the bias blocks. The defaults are Aetherion's replay defaults
-/// (Replay::detail::defaultInitialSigma).
+/// (Replay::detail::defaultInitialSigma); the magnetometer bias is the residual hard iron of a clean installation.
 struct InitialSigma
 {
   double attitude_rad = 0.017453292519943295;  // 1 deg
@@ -132,6 +152,7 @@ struct InitialSigma
   double gyroBias_rad_s = 2e-3;
   double accelBias_m_s2 = 0.05;
   double baroBias_m = 20.0;
+  double magBias_ut = 2.0;
 };
 
 /// Initial covariance, upper triangle row by row, in the right-invariant error coordinates the filter carries,

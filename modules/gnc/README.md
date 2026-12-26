@@ -1,8 +1,8 @@
 # modules/gnc/
 
 > **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
-> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss16`, hash `0x9eb76d407a6991d9`, delivered 2026-12-07 from
-> Aetherion commit `eb787c2`, the merge of its PR #137, with CppADCodeGen 2.5.0 from vcpkg) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
+> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss-mag19`, hash `0x2a3fc7a1274420d5`, delivered 2026-12-24 from
+> the branch of Aetherion PR #183, with CppADCodeGen 2.5.0; to be delivered again from its merge commit) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
 > gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
 > values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and
@@ -23,10 +23,10 @@ closed-loop runs. Generated code may flow from Aetherion (MIT) into Hemerion (GP
 
 The 15-state quaternion EKF this README used to describe is superseded.
 
-## First configuration: 16 error states
+## Configuration: 19 error states
 
 The state is composed from named blocks at build time, never resized at run time; a measurement a configuration lacks
-is skipped, not modelled as a zero. The first configuration, Aetherion's `kNavBaroGnss16`:
+is skipped, not modelled as a zero. Aetherion's `kNavBaroGnssMag19`:
 
 | Block | Offset | Dim | Units | Model |
 |---|---|---|---|---|
@@ -34,14 +34,15 @@ is skipped, not modelled as a zero. The first configuration, Aetherion's `kNavBa
 | Gyro bias | 9 | 3 | rad/s | random walk |
 | Accelerometer bias | 12 | 3 | m/s² | random walk |
 | Barometer bias | 15 | 1 | m of pressure altitude | random walk (a temperature offset drifts in a climb) |
+| Magnetometer bias | 16 | 3 | µT | random walk; what calibration leaves of the hard iron |
 
-* **Group** SE₂(3) × ℝ⁷. The strapdown kinematics are group-affine on the navigation core up to the gravity gradient;
+* **Group** SE₂(3) × ℝ¹⁰. The strapdown kinematics are group-affine on the navigation core up to the gravity gradient;
   the biases stay Euclidean.
 * **Frame** launch-centred inertial (LCI): origin at the launch point, axes local NED at t₀, then frozen in inertial
   space. No Earth-rate or Coriolis terms in the propagation, float32-safe positions, and it carries the rocket
   unchanged. GNSS and barometer models handle the time-dependent ECEF↔LCI rotation.
-* **Updates** GNSS position, GNSS velocity, barometer. **No magnetometer** until replay equivalence (step 9) has passed
-  once; `MagneticCalibration` and `WorldMagneticModel` are ready for it.
+* **Updates** GNSS position, GNSS velocity, barometer, magnetometer. A build without a magnetometer skips
+  that update; the first 16 states then behave as in `nav-baro-gnss16`, the configuration until 2026-12-24.
 * **Error convention**: right-invariant is the default and the one delivered; the convention stays a template parameter
   on Aetherion's side and is part of the configuration hash, so it cannot be mismatched silently. (Aetherion,
   2026-12-03: RI is better on a rocket ascent and under large heading error, LI in long non-accelerating flight far from
@@ -131,9 +132,10 @@ master in lockstep instead of as a separate process:
   every model has left initialisation, so they are latched, and the filter started, at the first `do_step`.
 * **Parameters:** the LCI origin (`lat0_deg`, `lon0_deg`, `alt0_m`), `fix_period_s`, `imu_range_dps`, the
   continuous-time tuning and the initial sigmas.
-* **Outputs:** the geodetic read-out, the 22 state values and 16 sigmas under the `nav_estimate.csv` column names (the
+* **Outputs:** the geodetic read-out, the 25 state values and 19 sigmas under the `nav_estimate.csv` column names (the
   host's `NavLogger` writes them unchanged), counters and NIS means.
-* No magnetometer: the MMC5983MA FMU is not brought up in this mode.
+* **Magnetometer:** off by default. `use_magnetometer` = 1 (host option `--gnc-mag <uT>`) also drives the MMC5983MA
+  and fuses it.
 
 Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitude 0.61 deg, every sample inside
 3 sigma, NIS 2.65 / 2.83 / 0.12; two runs give byte-identical estimates.

@@ -87,6 +87,10 @@ def fly(host: Path, args: argparse.Namespace, seed: int, out: Path) -> bool:
         command += ["--gps-latency", f"{args.gps_latency:g}"]
     if args.feedback is not None:
         command += ["--feedback", args.feedback]
+    if args.gnc_mag is not None:
+        command += ["--gnc-mag", f"{args.gnc_mag:g}"]
+    if args.mag_soft_iron is not None:
+        command += ["--mag-soft-iron", f"{args.mag_soft_iron:g}"]
     if args.gnc_replay is not None:
         command += ["--gnc-replay", str(args.gnc_replay)]
     meta: dict[str, object] = {"case": args.case, "seed": seed, "stop_s": args.stop, "turbulence": args.turbulence,
@@ -133,6 +137,9 @@ def main() -> int:
     parser.add_argument("--feedback", choices=("truth", "nav", "nav-inertial"),
                         help="what the autopilot flies on, passed to its host (cases 13.x)")
     parser.add_argument("--gnc-replay", type=int, help="replay budget for late fixes, passed to the host (0: at once)")
+    parser.add_argument("--gnc-mag", type=float,
+                        help="fuse the magnetometer with this noise per axis [uT], passed to the host (0: not used)")
+    parser.add_argument("--mag-soft-iron", type=float, help="drawn soft iron, 1 sigma, passed to the host")
     parser.add_argument("--timeout-s", type=float, help="per run (default max(600, 3 x stop + 300))")
     parser.add_argument("--out", type=Path, required=True, help="output directory (its seed directories must not exist)")
     args = parser.parse_args()

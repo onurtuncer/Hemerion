@@ -115,10 +115,10 @@ barometer stays at its programmed rate.
   noise densities already agreed: 5e-3 m/s²/√Hz and 2e-4 rad/s/√Hz. Keeping
   the per-sample defaults would lower the noise density by 37 % at 250 Hz.
 * **History on the host.** 640 snapshots, which keeps the 2.55 s window.
-* **History on the target.** The same window would need about 1.6 MB, too
+* **History on the target.** The same window would need about 2.2 MB, too
   much for the STM32H743. The target build chooses a shorter history that
   covers its worst GNSS latency with margin; 128 snapshots give 0.5 s in
-  about 330 KB, 64 give 0.25 s in about 170 KB.
+  about 430 KB, 64 give 0.25 s in about 215 KB (3.3 KB each, 19 error states).
 * **Precision.** The filter keeps its state and its covariance factor in double.
   In float32 it is overconfident, and the higher rate makes that worse
   (:ref:`gnc_rate_250`). The STM32H743 computes double in hardware.
@@ -175,9 +175,15 @@ commits.
 Magnetometer
 ~~~~~~~~~~~~
 
-The GNC FMU gains the MMC5983MA driver through a non-blocking bring-up that
-advances one state per step. The channel is published for PX4. It does not
-enter Hemerion's filter: the decision of 2026-10-08 stands.
+The GNC FMU drives the MMC5983MA when ``use_magnetometer`` is 1. The part's
+bring-up, whose calls block, runs on a thread between initialisation and the
+FMU's first step. The magnetometer FMU holds its own first step for it, so the
+bring-up takes effect at the start time and the driver needs no change. The
+first plan was a bring-up that advances one state per step.
+
+The channel is published for PX4 and also enters Hemerion's filter. The decision
+of 2026-10-08 kept it out until replay equivalence had passed. That is done, and
+the maintainer asked for the magnetometer on 2026-12-24.
 
 The bridge supplies the magnetic field as truth. It takes it from the World
 Magnetic Model in Aetherion, which was ported from Hemerion's
@@ -254,9 +260,9 @@ Implementation sequence
 3. IMU, barometer and GNSS outputs. Done.
 4. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008. Done for three seeds with a script
-   (:ref:`howto_fly_f16_with_px4`); the World Magnetic Model field is not
-   connected yet.
-5. Non-blocking magnetometer bring-up and channel.
+   (:ref:`howto_fly_f16_with_px4`). The field is constant, the World Magnetic
+   Model's at the start position.
+5. Magnetometer bring-up and channel. Done.
 6. Airspeed part, driver, FMU and channel.
 7. Scheduled three-way campaign with seeds.
 

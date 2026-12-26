@@ -89,17 +89,19 @@ inline constexpr std::string_view kInitRollKey = "init_roll_rad";
 /// `nav_estimate.csv`, the flight computer's navigation estimate after each
 /// IMU sample, as it stood then (a later rewind does not rewrite it). State
 /// in the launch-centred inertial frame: attitude R_LB row-major, inertial
-/// velocity and position, then the gyro, accelerometer and barometer biases.
+/// velocity and position, then the gyro, accelerometer,
+/// barometer and magnetometer biases.
 /// The sigmas are the filter's own, in physical coordinates: world-frame
 /// attitude error, velocity, position, then the bias blocks.
 inline constexpr std::string_view kNavEstimateHeader = "t_s,r00,r01,r02,r10,r11,r12,r20,r21,r22,v_x_m_s,v_y_m_s,v_z_m_"
                                                        "s,p_x_m,p_y_m,p_z_m,"
                                                        "bg_x_rad_s,bg_y_rad_s,bg_z_rad_s,ba_x_m_s2,ba_y_m_s2,ba_z_m_s2,"
-                                                       "b_baro_m,"
+                                                       "b_baro_m,b_mag_x_ut,b_mag_y_ut,b_mag_z_ut,"
                                                        "sig_att_x_rad,sig_att_y_rad,sig_att_z_rad,sig_v_x_m_s,sig_v_y_"
                                                        "m_s,sig_v_z_m_s,sig_p_x_m,sig_p_y_m,sig_p_z_m,"
                                                        "sig_bg_x_rad_s,sig_bg_y_rad_s,sig_bg_z_rad_s,sig_ba_x_m_s2,sig_"
-                                                       "ba_y_m_s2,sig_ba_z_m_s2,sig_b_baro_m";
+                                                       "ba_y_m_s2,sig_ba_z_m_s2,sig_b_baro_m,sig_b_mag_x_ut,sig_b_mag_"
+                                                       "y_ut,sig_b_mag_z_ut";
 
 /// `nav_updates.csv`, one row per measurement update, in the order the
 /// filter first applied them. `applied_at_s` minus `t_s` is how late the

@@ -212,8 +212,18 @@ void testInitialState()
       { 135, 400.0 },
   } };
   std::array<double, kCovarianceUpperDim> want{};
+  // Aetherion's entries are those of its 16-state configuration: the same rows here, each longer by the magnetometer
+  // bias.
   for (const auto& [k, value] : nonzero)
-    want[k] = value;
+  {
+    std::size_t i = 0;
+    std::size_t j = k;
+    for (; j >= 16 - i; ++i)
+      j -= 16 - i;
+    want[(i * kErrorDim) - (i * (i - 1) / 2) + j] = value;
+  }
+  for (std::size_t i = 16; i < kErrorDim; ++i)
+    want[(i * kErrorDim) - (i * (i - 1) / 2)] = InitialSigma{}.magBias_ut * InitialSigma{}.magBias_ut;
   const auto P0 = initialCovarianceUpper(x, InitialSigma{});
   // The state is double, so the entries built from v and p carry no float32 rounding (1e-6 while it was).
   for (std::size_t k = 0; k < kCovarianceUpperDim; ++k)
@@ -226,9 +236,31 @@ void testInitialState()
                                          sigma.gyroBias_rad_s, sigma.accelBias_m_s2, sigma.baroBias_m };
   for (std::size_t i = 0; i < kErrorDim; ++i)
   {
-    const double s = blocks[i / 3];
+    const double s = i < 16 ? blocks[i / 3] : sigma.magBias_ut;
     close(physical[i], s * s, 1e-9, "physical variance", i);
   }
+}
+
+void testMagneticField()
+{
+  // Away from the frame's origin, an hour after its epoch: R^T m_L must be the NED field turned into body axes.
+  const LciFrame frame = LciFrame::fromGeodetic({ 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 }, 0.0);
+  GeodeticState g;
+  g.position = { 37.2 * kDeg, -74.1 * kDeg, 9000.0 };
+  g.yaw_rad = 130.0 * kDeg;
+  g.pitch_rad = 12.0 * kDeg;
+  g.roll_rad = -40.0 * kDeg;
+  const Vec3 ned = { 21.0, -4.2, 43.5 };
+  const double t = 3600.0;
+  const SquareRootFilter::State x = stateFromGeodetic(frame, g, t);
+  const Vec3 m_L = magneticFieldLci(frame, x, ned, t);
+  Mat3 R_LB{};
+  for (std::size_t i = 0; i < 9; ++i)
+    R_LB[i] = x[i];
+  const Vec3 got = multiplyTransposed(R_LB, m_L);
+  const Vec3 want = multiplyTransposed(rotationNedFromBody(g.yaw_rad, g.pitch_rad, g.roll_rad), ned);
+  for (std::size_t i = 0; i < 3; ++i)
+    near(got[i], want[i], 1e-9, "magnetic field in body axes", i);
 }
 
 void testGeodeticReadout()
@@ -274,6 +306,7 @@ int main()
   testPressureAltitude();
   testInitialState();
   testGeodeticReadout();
+  testMagneticField();
   std::println("{} failures", fails());
   return fails() == 0 ? 0 : 1;
 }

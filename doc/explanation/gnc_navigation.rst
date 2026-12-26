@@ -42,9 +42,10 @@ Where the pieces come from
    builds. Green: the two co-simulation hosts. Grey: logs and the comparison.
 
 ``hemerion_ekf.c`` is the generated code for configuration
-``nav-baro-gnss16``: a right-invariant SE\ :sub:`2`\ (3) error with gyro,
-accelerometer and barometer biases (16 error states), hash
-``0x9eb76d407a6991d9``. ``SquareRootFilter`` carries the covariance as
+``nav-baro-gnss-mag19``: a right-invariant SE\ :sub:`2`\ (3) error with gyro,
+accelerometer, barometer and magnetometer biases (19 error states), hash
+``0x2a3fc7a1274420d5``. Until 2026-12-24 it was ``nav-baro-gnss16``, without the
+magnetometer. ``SquareRootFilter`` carries the covariance as
 :math:`P = SS^{\mathsf T}`, in double precision. Its time update uses a QR factorisation
 and its measurement update uses Potter's method. ``gnc.replay_equivalence``
 holds it to Aetherion's golden vectors, and it refuses to run when the hash
@@ -138,7 +139,7 @@ Delayed measurements: rewind and replay
    has passed its validity time.
 
 The filter keeps one snapshot per IMU sample, ``kHistory`` in all. Each snapshot
-is a whole ``SquareRootFilter`` of about 2.4 KB; the hosts keep 640, which is
+is a whole ``SquareRootFilter`` of about 3.3 KB; the hosts keep 640, which is
 2.55 s at 250 Hz. When a measurement arrives late, the filter:
 
 #. restores the snapshot taken at the IMU sample before the measurement's
@@ -191,10 +192,9 @@ process and in lockstep:
 * **The LCI origin and the rates are parameters.** The host sets them from the
   trim point: ``lat0_deg``, ``lon0_deg``, ``alt0_m``, ``fix_period_s`` and
   ``imu_range_dps``.
-* **The magnetometer is left out.** The first configuration has no
-  magnetometer update. The MMC5983MA FMU stays in the system but nothing brings
-  it up; its bring-up hold is off and the host reports it as
-  ``not driven``.
+* **The magnetometer is optional.** With ``--gnc-mag`` the FMU also drives the
+  MMC5983MA (:ref:`gnc_magnetometer`). Without it nothing brings that part up,
+  its bring-up hold is off and the host reports it as ``not driven``.
 
 Interface
 ~~~~~~~~~
@@ -469,7 +469,7 @@ What the numbers show:
   not been studied.
 * The barometer NIS is still 0.11 against 1.
 
-Double costs memory: a snapshot is 2.4 KB instead of 1.3 KB. The STM32H743 has
+Double costs memory: a snapshot of the 16-state filter is 2.4 KB instead of 1.3 KB. The STM32H743 has
 a double-precision FPU, and the generated code was double already. See
 :ref:`gnc_target_timing` for the time per step. ``gnc.replay_equivalence`` and
 ``gnc.conversions`` now have tolerances that a float32 filter fails.
@@ -527,6 +527,9 @@ not a measurement:
 * **On average there is time.** At 10 Hz and 100 ms latency the filter needs
   about 7 million instructions per 100 ms, or 15 % to 40 % of the core. Only the
   peak does not fit.
+
+The table is for the 16-state filter without the magnetometer. For the present one
+see :ref:`gnc_mag_cost`.
 
 Until this change the filter replayed twice for each fix, once for the position
 and once for the velocity. It now replays once for both, with a bit-identical
@@ -639,7 +642,7 @@ The budget is off by default, so the co-simulation is unchanged. Turn it on
 with ``--gnc-replay 4`` in the hosts, or ``replay_intervals_per_step`` of the
 GNC FMU.
 
-The filter uses 21 KB of stack. ``EkfTask`` was planned with 8 KB.
+The 16-state filter uses 21 KB of stack. ``EkfTask`` was planned with 8 KB.
 
 :ref:`howto_measure_filter_timing` says how to repeat this, on a board too.
 
@@ -725,8 +728,9 @@ the same flight on the truth:
 * **Heading is the weak point.** The yaw estimate is off by one to three degrees
   while the flight is straight, and the aircraft flies that error. In 3 of the
   36 blended flights, one seed of 13.1 in each latency setting, the final
-  heading is outside its 1° tolerance. With ``nav-inertial`` it is 3 of 12. A
-  magnetometer in the filter would observe yaw directly.
+  heading is outside its 1° tolerance. With ``nav-inertial`` it is 3 of 12. The
+  magnetometer cures this: :ref:`gnc_magnetometer`. These flights are without
+  it.
 * **Turbulence** (W20 8 m/s, 13.1 and 13.3) drives the ailerons to the stops for
   12 % to 13 % of the time even on the truth, and for 28 % to 30 % on the
   estimate with ideal air data. The autopilot takes sideslip as part of the
@@ -795,8 +799,8 @@ across track for Hemerion's filter, and 0.21 m and 1.03 m for PX4.
 This does not rank the filters:
 
 * ``NavigationFilter`` starts from the true state. PX4 aligns itself.
-* PX4 also has a magnetometer and an airspeed sensor, both ideal, because
-  Hemerion does not decode those yet.
+* In these runs PX4 also had a magnetometer and an airspeed sensor, both ideal,
+  which Hemerion's filter did not. Both now get Hemerion's magnetometer.
 * PX4 runs on default tuning. Its across-track error is a nearly constant
   offset of 1.0 m to 1.1 m in all three seeds. The cause is not known.
 * Three seeds of nearly straight flight say nothing about manoeuvres.
@@ -804,11 +808,171 @@ This does not rank the filters:
   different time. A second run of seed 1 gave a largest altitude deviation of
   27.1 m instead of 24.3 m, and a PX4 yaw error of 0.21° instead of 0.42°.
 
+.. _gnc_magnetometer:
+
+The magnetometer
+----------------
+
+Without a magnetometer the filter sees heading only when the aircraft
+accelerates sideways. Since 2026-12-24 it can also use the MMC5983MA, at 50 Hz.
+The hosts do so with ``--gnc-mag 0.5``; the default is off.
+
+How a reading is used
+~~~~~~~~~~~~~~~~~~~~~
+
+* **All three axes.** The filter compares the measured field with the World
+  Magnetic Model's, turned into body axes with its own attitude. No heading is
+  computed first.
+* **A bias state for hard iron.** Three states, 2 µT initial sigma. The horizontal
+  field is about 22 µT, so 1 µT of hard iron is up to 2.6° of heading. Without
+  the states the filter would be sure of that error.
+* **The reference field** is evaluated at most once a second at the newest GNSS
+  fix, and turned into LCI when the reading is applied. A late reading gives
+  bit for bit the on-time estimate.
+* **0.5 µT of noise** is given to the filter. The part has 0.04 µT. The rest is for
+  what is not modelled: soft iron, timing, errors of the field model. The mean
+  NIS is therefore 0.02 instead of 3. Between 0.1 µT and 1 µT the heading error
+  hardly changes (0.40° to 0.42° over four seeds).
+
+What it changes
+~~~~~~~~~~~~~~~
+
+Error about the vertical axis, over the second half of each flight. The hard iron
+is drawn for each seed, 1 µT per axis (1 sigma):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 18 18 18
+
+   * - Flight
+     - Rms
+     - Largest
+     - Filter's sigma
+   * - Case 11, turbulence, 8 seeds, without
+     - 2.05°
+     - 5.44°
+     - 2.58°
+   * - With the magnetometer
+     - 0.34°
+     - 0.82°
+     - 0.66°
+   * - The same with 2 % soft iron
+     - 0.36°
+     - 0.80°
+     - 0.66°
+   * - Case 13.1 on the estimate, 6 seeds, without
+     - 0.90°
+     - 2.90°
+     - 1.01°
+   * - With the magnetometer
+     - 0.34°
+     - 0.79°
+     - 0.74°
+   * - Case 13.3 on the estimate, 6 seeds, without
+     - 0.98°
+     - 3.00°
+     - 1.07°
+   * - With the magnetometer
+     - 0.05°
+     - 0.82°
+     - 0.08°
+   * - The same with 2 % soft iron, 3 seeds
+     - **1.20°**
+     - 2.83°
+     - **0.08°**
+
+"Largest" for case 13 is over the whole flight.
+
+* **In straight flight the bias limits it.** Heading and hard iron look the same
+  until the aircraft turns.
+* **Turns separate them.** Case 13.3 turns, and there the heading is much better
+  than in case 13.1.
+* **Position and velocity do not change** in case 11.
+* **The autopilot flies the better heading.** Without the magnetometer one of six
+  flights of each case misses its heading or course tolerance, with it none.
+* **Uncorrected soft iron breaks it.** The last row is the case to worry about.
+  The turns give the bias states a value that only fits one heading, and the
+  filter is then sure of an error 15 times its sigma. That is worse than no
+  magnetometer.
+
+The bias random walk decides between the two (``mag_bias_walk``, µT/√s). Heading
+error, rms, and sigma, two to four seeds each:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 25 25 25
+
+   * - Random walk
+     - Case 11
+     - Case 13.3
+     - Case 13.3, 2 % soft iron
+   * - 0.001 (default)
+     - 0.40° / 0.72°
+     - 0.05° / 0.08°
+     - 1.20° / 0.08°
+   * - 0.1
+     - 1.15° / 1.62°
+     - 0.74° / 1.21°
+     - 1.14° / 0.93°
+   * - 0.3
+     - 2.14° / 2.32°
+     - 0.89° / 1.16°
+     - 0.98° / 1.05°
+
+A fast walk keeps the sigma honest and gives up most of the gain. The default is
+the slow one, for a magnetometer whose soft iron has been calibrated out. This
+is why the magnetometer is off unless it is asked for.
+
+.. _gnc_mag_cost:
+
+What it costs
+~~~~~~~~~~~~~
+
+The state grows from 16 to 19. Instructions per 4 ms step, counted by Renode
+as in :ref:`gnc_target_timing`:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 46 27 27
+
+   * - Step
+     - 16 states
+     - 19 states
+   * - IMU only
+     - 0.13 million
+     - 0.18 million
+   * - With a magnetometer reading
+     - –
+     - 0.20 million
+   * - Largest, fix 100 ms late, budget 4
+     - 0.72 million
+     - 0.97 million
+
+Every build pays this, with or without a magnetometer, because the dimension is
+fixed at compile time. The figures already include leaving exact zeros out of
+the matrix products and the QR, which saves 16 % and does not change a bit of
+the result. By the same rough estimate as before, the largest step takes 2.2 to
+5.9 ms, so a budget of 4 may no longer fit. A budget of 3 lowers the peak by
+about a fifth. A board has to decide.
+
+The filter uses 29 KB of stack, and 64 snapshots take about 215 KB.
+
+Limits of the magnetometer
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* The truth field and the filter's reference come from the same model. A real
+  field differs from it, mostly by local anomalies.
+* The hard iron is constant. Currents that change in flight are not simulated.
+* Soft iron is not corrected. Calibrate it out before the readings reach the
+  filter, or raise ``mag_bias_walk`` to 0.1 or more.
+* ``f16_flight_computer --nav-config`` does not fuse the magnetometer. Only the GNC
+  FMU does.
+
 Limits
 ------
 
 * The initial state is handed over from the truth (step 11: alignment).
-* There is no magnetometer, so yaw is observable only through the accelerations
-  of manoeuvres. Yaw covariance growing on a case-11 trim flyout is expected.
+* Without the magnetometer yaw is observable only through the accelerations of
+  manoeuvres. Yaw covariance growing on a case-11 trim flyout is then expected.
 * Both hosts run on the PC. The target build (arm-none-eabi, Renode timing, the
   snapshot window's cost) is step 11.

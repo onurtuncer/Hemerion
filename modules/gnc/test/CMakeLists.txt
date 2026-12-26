@@ -28,7 +28,7 @@ set_tests_properties(gnc.navigation_filter PROPERTIES LABELS "unit")
 
 # The contract's other half: a golden file whose hash differs from the compiled-in one is refused, not replayed. The
 # copy is made at configure time with the last hex digit changed; the test passes only if the binary says it refused.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/nav-baro-gnss16_right-invariant.txt" _golden)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/nav-baro-gnss-mag19_right-invariant.txt" _golden)
 string(
   REGEX
   REPLACE "\nhash,0x([0-9a-f]+)[0-9a-f]\n"

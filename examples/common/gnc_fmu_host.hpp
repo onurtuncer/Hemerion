@@ -20,8 +20,8 @@
 ///
 /// The host must also step the models in the order they were added
 /// (`fixed_step_algorithm(step, false)`), so the bus master reads each part
-/// after the part has produced that step's samples, and leave the
-/// magnetometer's bring-up hold at 0: the FMU does not drive it.
+/// after the part has produced that step's samples. The magnetometer's bring-up
+/// hold is on only if the FMU drives the part (set_gnc_magnetometer()).
 
 #pragma once
 
@@ -102,6 +102,19 @@ inline void set_gnc_parameters(ecos::parameter_set& parameters,
   parameters["gnc::alt0_m"] = alt0_m;
   parameters["gnc::fix_period_s"] = fix_period_s;
   parameters["gnc::imu_range_dps"] = imu_range_dps(imu_range);
+}
+
+/// @brief The magnetometer in the GNC FMU's filter: `sigma_ut` is the noise per
+/// axis given to it, 0 leaves the part alone. `date_year` must be the date the
+/// host evaluates the truth field at.
+inline void set_gnc_magnetometer(ecos::parameter_set& parameters, double sigma_ut, double date_year)
+{
+  parameters["gnc::use_magnetometer"] = sigma_ut > 0.0 ? 1 : 0;
+  if (sigma_ut > 0.0)
+  {
+    parameters["gnc::mag_sigma_ut"] = sigma_ut;
+    parameters["gnc::mag_date_year"] = date_year;
+  }
 }
 
 /// @brief The GNC FMU's estimate, written as nav_estimate.csv.
@@ -185,6 +198,7 @@ inline void write_gnc_summary(const ecos::simulation& sim, const std::filesystem
   for (const std::string name : { "imu_samples",
                                   "gnss_fixes",
                                   "baro_samples",
+                                  "mag_samples",
                                   "updates_applied",
                                   "updates_rejected",
                                   "updates_too_old",
@@ -193,7 +207,7 @@ inline void write_gnc_summary(const ecos::simulation& sim, const std::filesystem
     summary << name << '=' << count("gnc::" + name) << '\n';
   }
   for (const std::string name :
-       { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro" })
+       { "gnss_delay_max_s", "nis_mean_gnss_position", "nis_mean_gnss_velocity", "nis_mean_baro", "nis_mean_mag" })
   {
     summary << name << '=' << real("gnc::" + name) << '\n';
   }
@@ -203,7 +217,9 @@ inline void write_gnc_summary(const ecos::simulation& sim, const std::filesystem
             << " too old, " << count("gnc::rewinds") << " by rewind (latest by " << real("gnc::gnss_delay_max_s")
             << " s)\n"
             << "[cosim] gnc: mean NIS GNSS position " << real("gnc::nis_mean_gnss_position") << " (3), velocity "
-            << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro") << " (1)\n"
+            << real("gnc::nis_mean_gnss_velocity") << " (3), baro " << real("gnc::nis_mean_baro")
+            << " (1), magnetometer " << real("gnc::nis_mean_mag") << " (3, " << count("gnc::mag_samples")
+            << " readings)\n"
             << "[cosim] gnc: estimate written to " << nav_csv.string() << ", counters to " << summary_path.string()
             << "\n";
 }

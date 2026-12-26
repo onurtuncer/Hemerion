@@ -26,6 +26,7 @@ namespace hemerion::gnc
 inline constexpr std::uint16_t kFaultGnssPositionUnhealthy = 0x0201;
 inline constexpr std::uint16_t kFaultGnssVelocityUnhealthy = 0x0202;
 inline constexpr std::uint16_t kFaultBarometerUnhealthy = 0x0203;
+inline constexpr std::uint16_t kFaultMagnetometerUnhealthy = 0x0204;
 
 /// The fault code of a sensor.
 [[nodiscard]] constexpr std::uint16_t navigationFaultCode(MeasurementKind kind)
@@ -38,11 +39,13 @@ inline constexpr std::uint16_t kFaultBarometerUnhealthy = 0x0203;
       return kFaultGnssVelocityUnhealthy;
     case MeasurementKind::kBarometer:
       return kFaultBarometerUnhealthy;
+    case MeasurementKind::kMagnetometer:
+      return kFaultMagnetometerUnhealthy;
   }
   return 0;
 }
 
-/// Register the three codes, as warnings. Call once at start-up.
+/// Register the codes, as warnings. Call once at start-up.
 [[nodiscard]] inline fault::FaultRegistryError registerNavigationFaults(fault::FaultRegistry& registry)
 {
   for (std::size_t k = 0; k < kSensorCount; ++k)

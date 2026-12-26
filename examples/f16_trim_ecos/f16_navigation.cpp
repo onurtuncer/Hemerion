@@ -70,6 +70,8 @@ std::string_view kind_name(gnc::MeasurementKind kind)
       return "gnss_velocity";
     case gnc::MeasurementKind::kBarometer:
       return "barometer";
+    case gnc::MeasurementKind::kMagnetometer:
+      return "magnetometer";
   }
   return "unknown";
 }
@@ -128,14 +130,7 @@ bool FlightNavigation::start(const std::filesystem::path& run_config,
       gnc::LciFrame::fromGeodetic({ lat0_deg * kDeg, lon0_deg * kDeg, alt0_ft * kFeetToMetres }, 0.0);
   const gnc::SquareRootFilter::State x0 = gnc::stateFromGeodetic(frame, init, t0_s);
 
-  // Aetherion's replay densities (its ReplayOptions::noise): Hemerion's IMU, whatever its rate.
-  constexpr std::array<double, 5> density = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
-  etl::array<double, gnc::kNoiseDim> qc{};
-  for (std::size_t i = 0; i < 12; ++i)
-  {
-    qc[i] = density[i / 3] * density[i / 3];
-  }
-  qc[12] = density[4] * density[4];
+  const etl::array<double, gnc::kNoiseDim> qc = gnc::processNoiseDiagonal({});
 
   auto filter = std::make_unique<Filter>();
   if (!filter->initialise(frame, qc, t0_s, x0, gnc::initialCovarianceUpper(x0, gnc::InitialSigma{})))

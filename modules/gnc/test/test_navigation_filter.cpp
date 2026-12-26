@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 #include <numbers>
 #include <print>
 
@@ -50,16 +51,12 @@ void check(bool ok, const char* what)
 struct Setup
 {
   LciFrame frame = LciFrame::fromGeodetic({ 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 }, 0.0);
-  etl::array<double, kNoiseDim> qc{};
+  etl::array<double, kNoiseDim> qc = processNoiseDiagonal({});
   SquareRootFilter::State x0{};
   etl::array<double, kCovarianceUpperDim> P0{};
 
   Setup()
   {
-    constexpr std::array<double, 5> density = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
-    for (std::size_t i = 0; i < 12; ++i)
-      qc[i] = density[i / 3] * density[i / 3];
-    qc[12] = density[4] * density[4];
     GeodeticState g;
     g.position = { 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 };
     g.v_ned = { 150.0, 0.0, 0.0 };
@@ -93,6 +90,18 @@ GnssReading fixAt(double t)
   return f;
 }
 
+/// Off the IMU grid, one in every fifth interval: 20 Hz.
+constexpr double magTime(std::size_t i) { return 0.0171 + (0.05 * static_cast<double>(i)); }
+
+MagReading magAt(double t)
+{
+  MagReading m;
+  m.reference_ned_ut = { 21.0, -4.2, 43.5 };
+  const auto w = static_cast<float>(0.2 * std::sin(3.0 * t));
+  m.field_ut = { 21.4F + w, -4.0F, 43.1F - w };
+  return m;
+}
+
 double maxStateDifference(const SquareRootFilter& a, const SquareRootFilter& b)
 {
   double d = 0.0;
@@ -103,6 +112,7 @@ double maxStateDifference(const SquareRootFilter& a, const SquareRootFilter& b)
   return d;
 }
 
+/// About 215 KB each: the tests keep them on the heap, because a Windows stack is 1 MB.
 using Nav = NavigationFilter<64, 96, 64>;
 
 /// GNSS validity times: 0.2 s apart, off the IMU grid; barometer every 0.04 s, on it.
@@ -115,8 +125,10 @@ void testDelayedEqualsOnTime()
   // On time: each fix handed over before the IMU reaches it (held, applied in its interval). Late: the same fix
   // handed over 0.17 s after its validity time (the window is 63 intervals). Both get the fixes whose delayed
   // arrival falls inside the run.
-  Nav a;
-  Nav b;
+  const auto aOwner = std::make_unique<Nav>();
+  Nav& a = *aOwner;
+  const auto bOwner = std::make_unique<Nav>();
+  Nav& b = *bOwner;
   check(a.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise a");
   check(b.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise b");
   constexpr std::size_t delay = 17;
@@ -145,6 +157,8 @@ void testDelayedEqualsOnTime()
     }
   }
   check(gA == gB, "both runs got the same fixes");
+  check(a.counters().measurementsRejected == 0 && a.sensorHealth(MeasurementKind::kMagnetometer).totalGated == 0,
+        "nothing refused");
   check(gB > 10, "the late run got fixes");
   // The same floating-point operations in the same order: bit-identical, not just close.
   const double diff = maxStateDifference(a.filter(), b.filter());
@@ -171,7 +185,8 @@ void testDelayedEqualsOnTime()
 void testOrderMatchesManualSequence()
 {
   const Setup s;
-  Nav nav;
+  const auto navOwner = std::make_unique<Nav>();
+  Nav& nav = *navOwner;
   check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise nav");
   SquareRootFilter ref;
   const etl::array<double, kFrameDim> frame = s.frame.packed();
@@ -217,7 +232,8 @@ void testOrderMatchesManualSequence()
 void testWindowAndRefusals()
 {
   const Setup s;
-  NavigationFilter<8, 4, 8> nav;
+  const auto navOwner = std::make_unique<NavigationFilter<8, 4, 8>>();
+  NavigationFilter<8, 4, 8>& nav = *navOwner;
   check(nav.addBarometer(0.1, 70000.0, 1.0F) == FusionStatus::kNotStarted, "not started");
   check(nav.initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "initialise");
   check(nav.addBarometer(0.0, 70000.0, 1.0F) == FusionStatus::kTooOld, "at the initial time: too old");
@@ -274,8 +290,10 @@ void testGate()
   };
 
   // 1. Gated: counted, reported, and the estimate is the one of a filter that never saw the measurement.
-  Nav withBad;
-  Nav without;
+  const auto withBadOwner = std::make_unique<Nav>();
+  Nav& withBad = *withBadOwner;
+  const auto withoutOwner = std::make_unique<Nav>();
+  Nav& without = *withoutOwner;
   start(withBad, true);
   start(without, true);
   check(withBad.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kPending, "gate: pending");
@@ -292,7 +310,8 @@ void testGate()
   check(h1.consecutiveGated == 1 && h1.totalGated == 1 && !h1.unhealthy, "gate: one gated is not yet unhealthy");
 
   // 2. Without a gate the same measurement is applied: the gate is what stopped it.
-  Nav open;
+  const auto openOwner = std::make_unique<Nav>();
+  Nav& open = *openOwner;
   start(open, false);
   open.addBarometer(0.10, kBadPa, 1.0F);
   fly(open, 1, 30);
@@ -300,7 +319,8 @@ void testGate()
   check(maxStateDifference(open.filter(), without.filter()) > 0.0, "gate: the ungated measurement moved the state");
 
   // 3. The decision does not depend on arrival order: late (rewind) equals on time (held until the IMU arrives).
-  Nav late;
+  const auto lateOwner = std::make_unique<Nav>();
+  Nav& late = *lateOwner;
   start(late, true);
   fly(late, 1, 30);
   check(late.addBarometer(0.10, kBadPa, 1.0F) == FusionStatus::kApplied,
@@ -312,7 +332,8 @@ void testGate()
   // 4. Health: unhealthy after three in a row, raised in the registry, recovered by the first measurement that passes.
   hemerion::fault::FaultRegistry registry;
   check(registerNavigationFaults(registry) == hemerion::fault::FaultRegistryError::kNone, "gate: faults registered");
-  Nav nav;
+  const auto navOwner = std::make_unique<Nav>();
+  Nav& nav = *navOwner;
   start(nav, true);
   fly(nav, 1, 10);
   for (std::size_t i = 0; i < 3; ++i)
@@ -341,14 +362,17 @@ void testGate()
 void testSpreadReplay()
 {
   const Setup s;
-  Nav refused;
+  const auto refusedOwner = std::make_unique<Nav>();
+  Nav& refused = *refusedOwner;
   check(!refused.setReplayBudget(1), "spread: a budget of one never catches up and is refused");
   // The last delay leaves the replay's start at the oldest snapshot, which the next IMU sample drops.
   for (const std::size_t delay : { 1U, 10U, 17U, 40U, 63U })
     for (const std::uint32_t budget : { 2U, 4U, 9U })
     {
-      Nav a;
-      Nav b;
+      const auto aOwner = std::make_unique<Nav>();
+      Nav& a = *aOwner;
+      const auto bOwner = std::make_unique<Nav>();
+      Nav& b = *bOwner;
       check(a.initialise(s.frame, s.qc, 0.0, s.x0, s.P0) && b.initialise(s.frame, s.qc, 0.0, s.x0, s.P0),
             "spread: initialise");
       check(b.setReplayBudget(budget), "spread: budget accepted");
@@ -400,8 +424,123 @@ void testSpreadReplay()
 
 }  // namespace
 
+/// The magnetometer: a late reading gives the on-time estimate, at once or spread; and it observes the heading.
+void testMagnetometer()
+{
+  const Setup s;
+  const auto onTimeOwner = std::make_unique<Nav>();
+  Nav& onTime = *onTimeOwner;
+  const auto lateOwner = std::make_unique<Nav>();
+  Nav& late = *lateOwner;
+  const auto spreadOwner = std::make_unique<Nav>();
+  Nav& spread = *spreadOwner;
+  for (Nav* nav : { &onTime, &late, &spread })
+    check(nav->initialise(s.frame, s.qc, 0.0, s.x0, s.P0), "mag: initialise");
+  check(spread.setReplayBudget(4), "mag: budget");
+  std::size_t next = 0;
+  std::size_t nextLate = 0;
+  for (std::size_t k = 1; k <= 200; ++k)
+  {
+    const double t = static_cast<double>(k) * kImuDt;
+    while (next < 30 && magTime(next) <= t)
+    {
+      check(onTime.addMagnetometer(magTime(next), magAt(magTime(next))) == FusionStatus::kPending, "mag: pending");
+      ++next;
+    }
+    onTime.addImu(imuAt(k));
+    late.addImu(imuAt(k));
+    spread.addImu(imuAt(k));
+    while (nextLate < 30 && magTime(nextLate) + 0.1 <= t)
+    {
+      const double at = magTime(nextLate);
+      check(late.addMagnetometer(at, magAt(at)) == FusionStatus::kApplied, "mag: late applied");
+      check(spread.addMagnetometer(at, magAt(at)) == FusionStatus::kReplaying, "mag: late, spread");
+      ++nextLate;
+    }
+  }
+  check(!spread.replaying(), "mag: the spread replay caught up");
+  check(onTime.counters().measurementsApplied == 30 && onTime.counters().rewinds == 0,
+        "mag: thirty applied, no rewind");
+  check(late.counters().rewinds == 30, "mag: one rewind each");
+  check(maxStateDifference(onTime.filter(), late.filter()) == 0.0, "mag: late equals on time");
+  check(maxStateDifference(onTime.filter(), spread.filter()) == 0.0, "mag: spread equals on time");
+
+  // Heading in unaccelerated flight, where GNSS cannot see it: the handed-over heading is 5 degrees off.
+  Setup level;
+  GeodeticState g;
+  g.position = { 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 };
+  g.yaw_rad = 5.0 * kDeg;
+  InitialSigma sigma;
+  sigma.attitude_rad = 5.0 * kDeg;
+  sigma.magBias_ut = 0.1;
+  level.x0 = stateFromGeodetic(level.frame, g, 0.0);
+  level.P0 = initialCovarianceUpper(level.x0, sigma);
+  const auto yawAfter = [&](bool useMag) {
+    const auto navOwner = std::make_unique<Nav>();
+    Nav& nav = *navOwner;
+    check(nav.initialise(level.frame, level.qc, 0.0, level.x0, level.P0), "mag: initialise level");
+    for (std::size_t k = 1; k <= 500; ++k)
+    {
+      const double t = static_cast<double>(k) * kImuDt;
+      if (k % 10 == 0)
+      {
+        GnssReading fix;  // parked at the origin
+        fix.position = g.position;
+        fix.hasVelocity = true;
+        fix.horizontalSigma_m = 1.5;
+        fix.verticalSigma_m = 3.0;
+        fix.speedSigma_m_s = 0.1;
+        (void)nav.addGnss(t, fix);
+      }
+      if (useMag && k % 2 == 0)
+      {
+        MagReading m;  // heading north, level: the body axes are the NED ones
+        m.field_ut = { 21.0F, -4.2F, 43.5F };
+        m.reference_ned_ut = { 21.0, -4.2, 43.5 };
+        (void)nav.addMagnetometer(t, m);
+      }
+      ImuReading r;
+      r.t_s = t;
+      // At rest on the Earth: its rate and the support force, in NED.
+      const double w = wgs84::kRotationRate_rad_s;
+      r.gyro_rad_s = { static_cast<float>(w * std::cos(g.position.lat_rad)),
+                       0.0F,
+                       static_cast<float>(-w * std::sin(g.position.lat_rad)) };
+      r.accel_m_s2 = { 0.0F, 0.0F, -9.789F };
+      nav.addImu(r);
+    }
+    return geodeticFromState(nav.frame(), nav.filter().state(), nav.time()).yaw_rad / kDeg;
+  };
+  const double without = yawAfter(false);
+  const double with = yawAfter(true);
+  if (std::fabs(without) <= 4.0 || std::fabs(with) >= 0.5)
+    std::println(stderr, "yaw after 5 s: {:.3f} deg without the magnetometer, {:.3f} with", without, with);
+  check(std::fabs(without) > 4.0, "mag: without it the heading error stays");
+  check(std::fabs(with) < 0.5, "mag: with it the heading converges");
+
+  // The gate and the health account know the sensor.
+  GateConfig gate;
+  gate.nisLimit[static_cast<std::size_t>(MeasurementKind::kMagnetometer)] = 16.27F;
+  gate.unhealthyAfter = 1;
+  const auto gatedOwner = std::make_unique<Nav>();
+  Nav& gated = *gatedOwner;
+  gated.setGate(gate);
+  check(gated.initialise(level.frame, level.qc, 0.0, level.x0, level.P0), "mag: initialise gated");
+  MagReading magnet;
+  magnet.field_ut = { 300.0F, 0.0F, 0.0F };
+  magnet.reference_ned_ut = { 21.0, -4.2, 43.5 };
+  (void)gated.addMagnetometer(0.005, magnet);
+  gated.addImu(imuAt(1));
+  hemerion::fault::FaultRegistry registry;
+  check(registerNavigationFaults(registry) == hemerion::fault::FaultRegistryError::kNone, "mag: faults registered");
+  updateNavigationFaults(gated, registry);
+  check(gated.counters().measurementsGated == 1 && registry.is_active(kFaultMagnetometerUnhealthy),
+        "mag: a magnet nearby is gated and reported");
+}
+
 int main()
 {
+  testMagnetometer();
   testDelayedEqualsOnTime();
   testOrderMatchesManualSequence();
   testWindowAndRefusals();

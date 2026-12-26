@@ -65,10 +65,11 @@ enum Kind : std::size_t
   kGnss,
   kReplay,
   kBaro,
+  kMag,
   kImuOnly,
   kKinds
 };
-constexpr const char* kNames[kKinds] = { "gnss", "replay", "baro", "imu" };
+constexpr const char* kNames[kKinds] = { "gnss", "replay", "baro", "mag", "imu" };
 
 struct Statistics
 {
@@ -122,15 +123,19 @@ GnssReading fix_at(double t)
   return f;
 }
 
+MagReading mag_at(double t)
+{
+  MagReading m;
+  const auto w = static_cast<float>(0.2 * (t - static_cast<double>(static_cast<int>(t))));
+  m.field_ut = { 21.4F + w, -4.0F, 43.1F - w };
+  m.reference_ned_ut = { 21.0, -4.2, 43.5 };
+  return m;
+}
+
 bool start_filter()
 {
-  constexpr double density[] = { 2e-4, 5e-3, 2e-6, 2e-5, 0.05 };
   const LciFrame frame = LciFrame::fromGeodetic({ 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 }, 0.0);
-  etl::array<double, kNoiseDim> qc{};
-  for (std::size_t i = 0; i < 13; ++i)
-  {
-    qc[i] = density[i / 3] * density[i / 3];
-  }
+  const etl::array<double, kNoiseDim> qc = processNoiseDiagonal({});
   GeodeticState g;
   g.position = { 36.019167 * kDeg, -75.674444 * kDeg, 3052.0 };
   g.v_ned = { 150.0, 0.0, 0.0 };
@@ -151,7 +156,9 @@ void run(std::uint32_t latency_steps)
     const double t = static_cast<double>(k) * kStep_s;
     const bool gnss = k > latency_steps + 1 && (k - 1 - latency_steps) % kGnssSteps == 0;
     const bool baro = k % kBaroSteps == 0;
+    const bool mag = k % kBaroSteps == 2;  // 50 Hz too, in a step of its own
     const ImuReading imu = imu_at(t);
+    const MagReading field = mag_at(t);
     const double fix_time = static_cast<double>(k - 1 - (gnss ? latency_steps : 0U)) * kStep_s;
     const GnssReading fix = fix_at(fix_time);
 
@@ -165,13 +172,17 @@ void run(std::uint32_t latency_steps)
     {
       (void)nav.addBarometer(t, 69680.0, 1.0F);
     }
+    if (mag)
+    {
+      (void)nav.addMagnetometer(t, field);
+    }
     nav.addImu(imu);
     nav.clearAppliedUpdates();
     const std::uint32_t cycles = DWT->CYCCNT - begin;
 
     if (k > kWarmup)
     {
-      statistics[gnss ? kGnss : (replay ? kReplay : (baro ? kBaro : kImuOnly))].add(cycles);
+      statistics[gnss ? kGnss : (replay ? kReplay : (baro ? kBaro : (mag ? kMag : kImuOnly)))].add(cycles);
     }
   }
   char line[128];
