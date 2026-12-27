@@ -920,8 +920,87 @@ error, rms, and sigma, two to four seeds each:
      - 0.98° / 1.05°
 
 A fast walk keeps the sigma honest and gives up most of the gain. The default is
-the slow one, for a magnetometer whose soft iron has been calibrated out. This
-is why the magnetometer is off unless it is asked for.
+the slow one, for a magnetometer whose soft iron has been calibrated out.
+
+.. _gnc_mag_calibration:
+
+Calibration before the flight
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``--mag-calibrate 45`` turns the aircraft through all headings with up to 45° of
+pitch and roll before the flight, and fits hard and soft iron to the readings
+with ``MagneticCalibration``. The GNC FMU applies the correction to each reading
+before the filter. The published ``mag_*`` outputs stay uncorrected, because PX4
+calibrates for itself.
+
+Heading error with 2 % soft iron and 1 µT hard iron, rms over the second half of
+each flight:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20 20 20
+
+   * - Flight
+     - Not calibrated
+     - Calibrated
+     - Filter's sigma, calibrated
+   * - Case 13.3, on the estimate
+     - 1.20°
+     - 0.04°
+     - 0.08°
+   * - Case 13.1, on the estimate, 6 seeds
+     - –
+     - 0.21°
+     - 0.58°
+   * - Case 11, turbulence, seeds 1 to 4
+     - 0.41°
+     - 0.29°
+     - 0.57°
+
+The case 13.3 row is over 3 seeds. No calibrated flight missed a tolerance.
+
+**Tilt matters.** Largest field error left in any attitude, over 200 drawn
+installations (5.9 µT before the correction):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 33 33
+
+   * - Largest pitch and roll
+     - Mean
+     - Worst
+   * - 5°
+     - refused
+     - refused
+   * - 10°
+     - 12 µT
+     - 17 µT
+   * - 20°
+     - 0.66 µT
+     - 1.4 µT
+   * - 30°
+     - 0.15 µT
+     - 0.48 µT
+   * - 45°
+     - 0.05 µT
+     - 0.18 µT
+   * - 90°
+     - 0.02 µT
+     - 0.03 µT
+
+Use 30° or more. At 10° the fit reports success and makes the readings worse than
+they were. An aircraft swung level on the ground cannot be calibrated this way;
+it has to be flown through the manoeuvre or tilted.
+
+After a calibration the bias states start at 0.3 µT instead of 2 µT. In straight
+flight, where turns do not reveal the bias, this lowers the heading error from
+0.38° to 0.21° in case 13.1.
+
+**What the fit cannot see** is a constant rotation between the magnetometer and the
+airframe. With 1° of it about the vertical body axis, case 13.3 has a heading
+error of 0.53° under a sigma of 0.08°. The model's iron never contains such a
+rotation, a real installation does. It has to be measured against another
+reference before the first flight.
 
 .. _gnc_mag_cost:
 
@@ -963,8 +1042,11 @@ Limits of the magnetometer
 * The truth field and the filter's reference come from the same model. A real
   field differs from it, mostly by local anomalies.
 * The hard iron is constant. Currents that change in flight are not simulated.
-* Soft iron is not corrected. Calibrate it out before the readings reach the
-  filter, or raise ``mag_bias_walk`` to 0.1 or more.
+* Soft iron must be calibrated out (:ref:`gnc_mag_calibration`). Without a
+  calibration, raise ``mag_bias_walk`` to 0.1 or more.
+* The calibration runs in the host, on the same error model the magnetometer FMU
+  uses, not through its bus. On the target ``MagneticCalibration`` has yet to be
+  connected to a manoeuvre and to storage.
 * ``f16_flight_computer --nav-config`` does not fuse the magnetometer. Only the GNC
   FMU does.
 

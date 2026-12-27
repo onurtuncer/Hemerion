@@ -135,7 +135,7 @@ master in lockstep instead of as a separate process:
 * **Outputs:** the geodetic read-out, the 25 state values and 19 sigmas under the `nav_estimate.csv` column names (the
   host's `NavLogger` writes them unchanged), counters and NIS means.
 * **Magnetometer:** off by default. `use_magnetometer` = 1 (host option `--gnc-mag <uT>`) also drives the MMC5983MA
-  and fuses it.
+  and fuses it. `mag_cal_*` hold a hard- and soft-iron calibration, applied before the filter (`--mag-calibrate`).
 
 Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitude 0.61 deg, every sample inside
 3 sigma, NIS 2.65 / 2.83 / 0.12; two runs give byte-identical estimates.

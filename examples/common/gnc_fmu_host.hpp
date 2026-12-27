@@ -30,9 +30,12 @@
 #include "Hemerion/imu/imu_types.h"
 
 #include "log_contract.hpp"
+#include "mag_calibration.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -115,6 +118,50 @@ inline void set_gnc_magnetometer(ecos::parameter_set& parameters, double sigma_u
     parameters["gnc::mag_sigma_ut"] = sigma_ut;
     parameters["gnc::mag_date_year"] = date_year;
   }
+}
+
+/// Initial sigma of the magnetometer bias after a calibration [uT]: several times what 30 deg of tilt leave, because an
+/// installation also changes between the calibration and the flight.
+inline constexpr double kCalibratedBiasSigma_ut = 0.3;
+
+/// @brief Calibrates the magnetometer about to fly and gives the correction to
+/// the GNC FMU. `tilt_deg` 0 flies uncalibrated. Call it once every mag:: parameter is set.
+inline void calibrate_gnc_magnetometer(ecos::parameter_set& parameters,
+                                       double tilt_deg,
+                                       double hard_iron_ut,
+                                       double soft_iron,
+                                       int seed,
+                                       const sensors::mag::WmmField& field)
+{
+  if (!(tilt_deg > 0.0))
+  {
+    return;
+  }
+  if (seed == 0)
+  {
+    throw std::invalid_argument("--mag-calibrate needs --seed: an unseeded magnetometer is another one in flight");
+  }
+  sensors::mag::mmc5983ma::fmu::Mmc5983maMeasurementConfig config;
+  if (hard_iron_ut >= 0.0)
+  {
+    config.hard_iron_sigma_ut = static_cast<float>(hard_iron_ut);
+  }
+  config.soft_iron_sigma = static_cast<float>(soft_iron);
+  const MagCalibrationRun run = calibrate_magnetometer(config, static_cast<std::uint64_t>(seed), field, tilt_deg);
+  constexpr std::array<const char*, 3> kAxes = { "x", "y", "z" };
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    parameters[(std::string("gnc::mag_cal_hard_iron_") + kAxes[i] + "_ut").c_str()] = run.correction.hard_iron_ut[i];
+    for (std::size_t j = 0; j < 3; ++j)
+    {
+      parameters[(std::string("gnc::mag_cal_matrix_") + kAxes[i] + kAxes[j]).c_str()] =
+          run.correction.soft_iron_inverse[i][j];
+    }
+  }
+  // The filter's hard-iron state then starts at what a calibration leaves, not at an unknown installation's 2 uT.
+  parameters["gnc::init_sigma_mag_bias_ut"] = kCalibratedBiasSigma_ut;
+  std::cout << "[cosim] magnetometer calibrated from " << run.readings << " readings, tilt up to " << tilt_deg
+            << " deg: largest field error " << run.before_ut << " uT before, " << run.after_ut << " uT after\n";
 }
 
 /// @brief The GNC FMU's estimate, written as nav_estimate.csv.

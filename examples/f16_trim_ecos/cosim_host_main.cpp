@@ -302,6 +302,7 @@ struct Options
   double gnc_mag_sigma_ut = 0.0;   ///< --gnc: magnetometer noise given to the filter; 0 = not driven
   double mag_hard_iron_ut = -1.0;  ///< 1-sigma per axis of the drawn hard iron; negative = the FMU's default
   double mag_soft_iron = 0.0;      ///< 1-sigma of the drawn soft-iron matrix elements
+  double mag_calibrate_deg = 0.0;  ///< --gnc-mag: largest tilt of the calibration before the flight; 0 = none
   int seed = 0;
   // Overrides the derived GPS seed, because this page's GPS figures were
   // published against particular values of it.
@@ -392,6 +393,9 @@ void print_usage()
                "              [uT] given to the filter (0.5 is the FMU's own; default 0 = not used)\n"
                "  --mag-hard-iron  drawn hard iron, 1 sigma per axis [uT] (default: the FMU's, 1)\n"
                "  --mag-soft-iron  drawn soft iron, 1 sigma per matrix element (default 0)\n"
+               "  --mag-calibrate  with --gnc-mag: calibrate the magnetometer before the flight, turning the\n"
+               "              aircraft through all headings with up to this much pitch and roll [deg]\n"
+               "              (default 0 = not calibrated)\n"
                "  --gps-latency  receiver processing latency [s] (default 0). A real receiver\n"
                "              delivers an epoch's solution 50-200 ms after closing it; at the\n"
                "              trim speed that is 9-34 m of position error along the velocity\n"
@@ -449,7 +453,7 @@ struct ValueOption
   void (*apply)(Options&, const char*);
 };
 
-constexpr std::array<ValueOption, 39> kValueOptions = { {
+constexpr std::array<ValueOption, 40> kValueOptions = { {
     // Only records the choice; the case's defaults were applied in parse_args()'s first pass.
     { "--case", [](Options& o, const char* v) { o.check_case = v; } },
     { "--f16", [](Options& o, const char* v) { o.f16_fmu = v; } },
@@ -521,6 +525,14 @@ constexpr std::array<ValueOption, 39> kValueOptions = { {
       } },
     { "--mag-hard-iron", [](Options& o, const char* v) { o.mag_hard_iron_ut = std::stod(v); } },
     { "--mag-soft-iron", [](Options& o, const char* v) { o.mag_soft_iron = std::stod(v); } },
+    { "--mag-calibrate",
+      [](Options& o, const char* v) {
+        o.mag_calibrate_deg = std::stod(v);
+        if (!(o.mag_calibrate_deg >= 0.0 && o.mag_calibrate_deg <= 90.0))
+        {
+          throw std::invalid_argument("--mag-calibrate must be a tilt from 0 (no calibration) to 90 deg");
+        }
+      } },
     { "--gps-latency",
       [](Options& o, const char* v) {
         o.gps_latency_s = std::stod(v);
@@ -1161,6 +1173,22 @@ int main(int argc, char** argv)
                                              options.imu_range,
                                              options.gnc_replay);
       hemerion::examples::set_gnc_magnetometer(trim_point, options.gnc_mag_sigma_ut, options.mag_date_year);
+      if (options.gnc_mag_sigma_ut > 0.0)
+      {
+        WmmField field;
+        if (WorldMagneticModel::field_ned(
+                options.lat0_deg, options.lon0_deg, options.alt0_ft * kFeetToMetres, options.mag_date_year, field) !=
+            WmmError::kNone)
+        {
+          throw std::runtime_error("no magnetic field model at the initial position");
+        }
+        hemerion::examples::calibrate_gnc_magnetometer(trim_point,
+                                                       options.mag_calibrate_deg,
+                                                       options.mag_hard_iron_ut,
+                                                       options.mag_soft_iron,
+                                                       derived_seed(options.seed, 3),
+                                                       field);
+      }
     }
     trim_point["gps::horizontal_pos_noise_m"] = receiver.horizontal_pos_noise_m;
     trim_point["gps::vertical_pos_noise_m"] = receiver.vertical_pos_noise_m;

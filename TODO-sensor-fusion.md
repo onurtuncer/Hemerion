@@ -765,10 +765,16 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 - [ ] The 19-state filter needs a third more instructions at its peak (0.97
       million, budget 4) than the 16-state one. Decide the replay budget on a
       board; 3 lowers the peak by about a fifth.
-- [ ] **Soft iron before the magnetometer is flown.** 2 % of it, uncorrected,
-      gives a heading error of 1.2 deg under a sigma of 0.08 deg after turns
-      (case 13.3). Correct it with `MagneticCalibration` before the filter, or
-      raise `mag_bias_walk` and lose most of the gain.
+- [x] Soft iron: `--mag-calibrate <tilt>` fits it before the flight and the GNC FMU
+      corrects each reading before the filter. With 2 % soft iron case 13.3 goes
+      from 1.20 deg of heading error to 0.04 deg. Needs 30 deg of tilt or more.
+- [ ] **Magnetometer misalignment.** The fit cannot see a constant rotation against
+      the airframe, and the filter is overconfident about it. Measure it on the
+      installation, or estimate it.
+- [ ] `MagneticCalibration::solve()` accepts too little tilt: at 10 deg it reports
+      success with an error of 12 uT. Give it a measure of its own certainty.
+- [ ] Calibration on the target: manoeuvre, storage, and the correction in the
+      magnetometer task.
 - [ ] Magnetometer, still open: on by default or not; `f16_flight_computer
       --nav-config` does not fuse it; drawn hard iron as a truth
       column, for the bias ANEES; re-deliver the generated C from the merge

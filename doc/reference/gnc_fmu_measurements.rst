@@ -39,7 +39,7 @@ copies. This page describes what Hemerion puts in them.
      - One count per reading, 50 per second as programmed. The part has no clock:
        ``mag_t_s`` is the end of the step the reading was taken in, less
        ``mag_latency_s``. The bridge offset is removed, hard and soft iron are
-       not. With ``use_magnetometer`` = 0, the default, the count stays 0.
+       not, even when the filter gets corrected readings (``mag_cal_*``). With ``use_magnetometer`` = 0, the default, the count stays 0.
    * - Airspeed
      - –
      - Absent.

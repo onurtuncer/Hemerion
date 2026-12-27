@@ -46,8 +46,8 @@
 /// reference field is the World Magnetic Model's at the newest GNSS fix. `mag_sigma_ut` = 0 publishes the readings
 /// without giving them to the filter.
 ///
-/// Not here: alignment, magnetic calibration (hard iron is a filter state, soft iron is not corrected), fault logic,
-/// and any file output -- an FMU's results are its outputs, which the host logs.
+/// Not here: alignment, the magnetic calibration itself (its result is a set of parameters, applied to each reading
+/// before the filter), fault logic, and any file output -- an FMU's results are its outputs, which the host logs.
 
 #include "hemerion/gnc/geodesy.h"
 #include "hemerion/gnc/lci_frame.h"
@@ -62,6 +62,7 @@
 #include "Hemerion/imu/imu_spi_driver.h"
 #include "Hemerion/imu/imu_types.h"
 #include "Hemerion/mag/mag_types.h"
+#include "Hemerion/mag/magnetic_calibration.h"
 #include "Hemerion/mag/mmc5983ma/mmc5983ma_driver.h"
 #include "Hemerion/mag/mmc5983ma/mmc5983ma_registers.h"
 #include "Hemerion/mag/world_magnetic_model.h"
@@ -112,6 +113,7 @@ using sensors::imu::ImuSample;
 using sensors::imu::ImuSpiBus;
 using sensors::imu::ImuSpiDriver;
 using sensors::imu::ImuSpiError;
+using sensors::mag::MagCorrection;
 using sensors::mag::MagSample;
 using sensors::mag::WmmError;
 using sensors::mag::WmmField;
@@ -599,6 +601,21 @@ private:
         "mag_latency_s", &mag_latency_s_, "Age of the field in a reading at the end of the step it is read in [s]");
     parameter("mag_bias_walk", &noise_.magBiasWalk, "Magnetometer bias random walk [uT/sqrt(s)]");
     parameter("init_sigma_mag_bias_ut", &sigma_.magBias_ut, "Initial magnetometer bias sigma [uT]");
+    constexpr std::array<const char*, 3> kHardIron = { "mag_cal_hard_iron_x_ut",
+                                                       "mag_cal_hard_iron_y_ut",
+                                                       "mag_cal_hard_iron_z_ut" };
+    constexpr std::array<const char*, 3> kAxes = { "x", "y", "z" };
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+      parameter(kHardIron[i], &mag_correction_.hard_iron_ut[i], "Calibrated hard iron, subtracted first [uT]");
+      for (std::size_t j = 0; j < 3; ++j)
+      {
+        parameter((std::string("mag_cal_matrix_") + kAxes[i] + kAxes[j]).c_str(),
+                  &mag_correction_.soft_iron_inverse[i][j],
+                  "Calibrated soft-iron correction, body axes; the identity corrects nothing. The mag_* outputs stay "
+                  "uncorrected");
+      }
+    }
     parameter("gate_nis_mag",
               &gate_nis_mag_,
               "Innovation gate on the magnetometer: NIS above this is not applied (3 dof). 0: no gate");
@@ -876,7 +893,10 @@ private:
       return;
     }
     MagReading reading;
-    reading.field_ut = { sample.mag_x_ut, sample.mag_y_ut, sample.mag_z_ut };
+    const std::array<double, 3> corrected = mag_correction_.apply(mag_out_.b_ut[0], mag_out_.b_ut[1], mag_out_.b_ut[2]);
+    reading.field_ut = { static_cast<float>(corrected[0]),
+                         static_cast<float>(corrected[1]),
+                         static_cast<float>(corrected[2]) };
     reading.reference_ned_ut = reference_ned_ut_;
     reading.sigma_ut = static_cast<float>(mag_sigma_ut_);
     (void)filter_->addMagnetometer(filter_time(mag_out_.t_s), reading);
@@ -986,6 +1006,7 @@ private:
   double mag_sigma_ut_ = static_cast<double>(MagReading{}.sigma_ut);
   double mag_latency_s_ = 0.004;
   double gate_nis_mag_ = 0.0;
+  MagCorrection mag_correction_;  ///< identity until the master sets it
   InitialSigma sigma_;
   int gps_port_ = 5762;
   int imu_range_dps_ = 2000;
