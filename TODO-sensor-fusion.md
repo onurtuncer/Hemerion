@@ -771,8 +771,9 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
 - [ ] **Magnetometer misalignment.** The fit cannot see a constant rotation against
       the airframe, and the filter is overconfident about it. Measure it on the
       installation, or estimate it.
-- [ ] `MagneticCalibration::solve()` accepts too little tilt: at 10 deg it reports
-      success with an error of 12 uT. Give it a measure of its own certainty.
+- [x] `MagneticCalibration::solve()` estimates its own error and refuses a
+      correction above 0.2 uT (`kUncertain`). It used to report success at 10 deg
+      of tilt with an error of 12 uT.
 - [ ] Calibration on the target: manoeuvre, storage, and the correction in the
       magnetometer task.
 - [ ] Magnetometer, still open: on by default or not; `f16_flight_computer

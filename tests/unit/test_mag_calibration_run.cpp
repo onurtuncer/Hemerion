@@ -8,8 +8,7 @@
 //
 // The calibration the co-simulation hosts fly before a flight with
 // --mag-calibrate (examples/common/mag_calibration.hpp): it removes the drawn
-// hard and soft iron given enough tilt, is worse with less, and says so when
-// the attitudes do not define the correction. The fit itself is tested in
+// hard and soft iron given enough tilt, and refuses with less. The fit itself is tested in
 // modules/sensors (test_magnetic_calibration.cpp).
 // ------------------------------------------------------------------------------
 #include "mag_calibration.hpp"
@@ -52,22 +51,24 @@ int main()
   for (std::uint64_t seed = 1; seed <= 20; ++seed)
   {
     const MagCalibrationRun wide = calibrate_magnetometer(config, seed, field, 45.0);
-    const MagCalibrationRun narrow = calibrate_magnetometer(config, seed, field, 15.0);
     check(wide.before_ut > 0.5, "the drawn iron is worth correcting");
     check(wide.after_ut < 0.25, "45 deg of tilt leave less than 0.25 uT in any attitude");
-    check(narrow.after_ut > wide.after_ut, "15 deg leave more");
+    check(wide.correction.uncertainty_ut > 0.0, "the fit states its uncertainty");
   }
 
-  bool refused = false;
-  try
+  for (const double tilt_deg : { 3.0, 10.0, 20.0 })
   {
-    (void)calibrate_magnetometer(config, 1, field, 3.0);
+    bool refused = false;
+    try
+    {
+      (void)calibrate_magnetometer(config, 1, field, tilt_deg);
+    }
+    catch (const std::runtime_error&)
+    {
+      refused = true;
+    }
+    check(refused, "too little tilt is refused, not flown");
   }
-  catch (const std::runtime_error&)
-  {
-    refused = true;
-  }
-  check(refused, "3 deg of tilt are refused, not fitted");
 
   std::cout << failures() << " failures\n";
   return failures() == 0 ? 0 : 1;

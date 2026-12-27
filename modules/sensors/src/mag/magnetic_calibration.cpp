@@ -26,15 +26,14 @@ using Vector9 = std::array<double, kN>;
 using Matrix3 = std::array<std::array<double, kDim>, kDim>;
 using Vector3 = std::array<double, kDim>;
 
-/// Solves `a x = b` for a symmetric positive-definite `a`, by Cholesky.
+/// Cholesky of a symmetric positive-definite `a` in place: a = L L^T, L in the lower triangle.
 ///
 /// Returns false rather than producing rubbish when the matrix is not
 /// positive definite, which is how a sample set that does not span enough
 /// attitudes announces itself: the normal equations go singular because the
 /// data constrain fewer than nine directions.
-bool solve_spd(Matrix9 a, Vector9 b, Vector9& x)
+bool cholesky(Matrix9& a)
 {
-  // Cholesky: a = L L^T, lower triangular in place.
   for (std::size_t i = 0; i < kN; ++i)
   {
     for (std::size_t j = 0; j <= i; ++j)
@@ -62,30 +61,48 @@ bool solve_spd(Matrix9 a, Vector9 b, Vector9& x)
       }
     }
   }
+  return true;
+}
 
-  // Forward substitution, L y = b.
+/// Forward substitution, L y = b, with cholesky()'s factor.
+Vector9 forward(const Matrix9& l, const Vector9& b)
+{
   Vector9 y{};
   for (std::size_t i = 0; i < kN; ++i)
   {
     double sum = b[i];
     for (std::size_t k = 0; k < i; ++k)
     {
-      sum -= a[i][k] * y[k];
+      sum -= l[i][k] * y[k];
     }
-    y[i] = sum / a[i][i];
+    y[i] = sum / l[i][i];
   }
+  return y;
+}
 
-  // Back substitution, L^T x = y.
+/// Back substitution, L^T x = y.
+Vector9 backward(const Matrix9& l, const Vector9& y)
+{
+  Vector9 x{};
   for (std::size_t i = kN; i-- > 0;)
   {
     double sum = y[i];
     for (std::size_t k = i + 1; k < kN; ++k)
     {
-      sum -= a[k][i] * x[k];
+      sum -= l[k][i] * x[k];
     }
-    x[i] = sum / a[i][i];
+    x[i] = sum / l[i][i];
   }
-  return true;
+  return x;
+}
+
+/// The design vector of m^T A m + b^T m = 1, with the off-diagonal quadratic
+/// terms carrying their factor of two so that A reads straight off the
+/// solution as a symmetric matrix.
+Vector9 design(double x_ut, double y_ut, double z_ut)
+{
+  return { x_ut * x_ut,       y_ut * y_ut, z_ut * z_ut, 2.0 * x_ut * y_ut, 2.0 * x_ut * z_ut,
+           2.0 * y_ut * z_ut, 2.0 * x_ut,  2.0 * y_ut,  2.0 * z_ut };
 }
 
 /// Solves a 3x3 system by Gaussian elimination with partial pivoting. Used
@@ -209,12 +226,7 @@ std::array<double, 3> MagCorrection::apply(double x_ut, double y_ut, double z_ut
 
 void MagneticCalibration::add_sample(double x_ut, double y_ut, double z_ut)
 {
-  // The design vector of m^T A m + b^T m = 1, with the off-diagonal quadratic
-  // terms carrying their factor of two so that A reads straight off the
-  // solution as a symmetric matrix.
-  const std::array<double, kParameters> d = { x_ut * x_ut,       y_ut * y_ut,       z_ut * z_ut,
-                                              2.0 * x_ut * y_ut, 2.0 * x_ut * z_ut, 2.0 * y_ut * z_ut,
-                                              2.0 * x_ut,        2.0 * y_ut,        2.0 * z_ut };
+  const std::array<double, kParameters> d = design(x_ut, y_ut, z_ut);
 
   for (std::size_t i = 0; i < kParameters; ++i)
   {
@@ -234,7 +246,9 @@ void MagneticCalibration::reset()
   sample_count_ = 0;
 }
 
-MagCalibrationError MagneticCalibration::solve(double expected_field_ut, MagCorrection& out) const
+MagCalibrationError MagneticCalibration::solve(double expected_field_ut,
+                                               MagCorrection& out,
+                                               double max_uncertainty_ut) const
 {
   if (!(expected_field_ut > 0.0))
   {
@@ -245,11 +259,13 @@ MagCalibrationError MagneticCalibration::solve(double expected_field_ut, MagCorr
     return MagCalibrationError::kInsufficientData;
   }
 
-  Vector9 parameters{};
-  if (!solve_spd(normal_, rhs_, parameters))
+  Matrix9 factor = normal_;
+  if (!cholesky(factor))
   {
     return MagCalibrationError::kDegenerate;
   }
+  const Vector9 whitened = forward(factor, rhs_);
+  const Vector9 parameters = backward(factor, whitened);
 
   // Unpack into the quadratic form. The factors of two went into the design
   // vector, so these are the matrix entries themselves.
@@ -326,6 +342,62 @@ MagCalibrationError MagneticCalibration::solve(double expected_field_ut, MagCorr
     }
   }
 
+  // How well the readings pin the ellipsoid down. The residual of the fit,
+  // from the accumulated sums alone: |1 - D p|^2 = n - |L^-1 D^T 1|^2. A
+  // residual below what the part's own noise gives is luck, or a simulation
+  // without noise, and must not make a narrow manoeuvre look certain.
+  double explained = 0.0;
+  for (const double w : whitened)
+  {
+    explained += w * w;
+  }
+  const auto degrees = static_cast<double>(sample_count_ - kParameters);
+  const double residual = std::sqrt(std::fmax(static_cast<double>(sample_count_) - explained, 0.0) / degrees);
+  const double noise_floor = 2.0 * std::fabs(denominator) * kReadingNoise_ut / expected_field_ut;
+  const double sigma = std::fmax(residual, noise_floor);
+
+  // The sigma of the corrected magnitude for a field along each of 26
+  // directions, on the fitted ellipsoid: m = h + S u, and a change dp of the
+  // parameters moves |B| by (|B| / 2) d(m)^T dp / denominator. The variance of
+  // d^T p is sigma^2 |L^-1 d|^2.
+  double worst = 0.0;
+  for (int x = -1; x <= 1; ++x)
+  {
+    for (int y = -1; y <= 1; ++y)
+    {
+      for (int z = -1; z <= 1; ++z)
+      {
+        const double length = std::sqrt(static_cast<double>((x * x) + (y * y) + (z * z)));
+        if (length == 0.0)
+        {
+          continue;
+        }
+        const Vector3 u = { x / length, y / length, z / length };
+        Vector3 m = centre;
+        for (std::size_t k = 0; k < kDim; ++k)
+        {
+          const double along = (vectors[0][k] * u[0]) + (vectors[1][k] * u[1]) + (vectors[2][k] * u[2]);
+          for (std::size_t i = 0; i < kDim; ++i)
+          {
+            m[i] += vectors[i][k] * along / std::sqrt(values[k]);
+          }
+        }
+        double variance = 0.0;
+        for (const double e : forward(factor, design(m[0], m[1], m[2])))
+        {
+          variance += e * e;
+        }
+        worst = std::fmax(worst, variance);
+      }
+    }
+  }
+  const double uncertainty_ut = 0.5 * expected_field_ut * sigma * std::sqrt(worst) / std::fabs(denominator);
+  if (!(uncertainty_ut <= max_uncertainty_ut))
+  {
+    return MagCalibrationError::kUncertain;
+  }
+
+  out.uncertainty_ut = uncertainty_ut;
   out.hard_iron_ut = { centre[0], centre[1], centre[2] };
   out.soft_iron_inverse = correction;
   return MagCalibrationError::kNone;

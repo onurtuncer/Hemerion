@@ -32,6 +32,8 @@ To see the filter as the target runs it, with a real receiver's delay, add
 ``--gps-latency 0.1 --gnc-replay 4``. A late fix is then re-run over several
 steps (:ref:`gnc_target_timing`).
 
+To give the filter a magnetometer, see :ref:`howto_magnetometer`.
+
 Fly hard turns
 --------------
 

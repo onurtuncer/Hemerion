@@ -9,8 +9,8 @@
     python3 examples/f16_px4/compare_filters.py px4-run
 
 Compares after PX4 has armed, when both filters have settled. Errors are RMS. The two are not on equal terms:
-Hemerion's filter starts from the true state and has no magnetometer or airspeed sensor; PX4's aligns itself and has
-both, ideal. Needs numpy and pyulog.
+Hemerion's filter starts from the true state and has no airspeed sensor; PX4's aligns itself and has an ideal one. Both
+get Hemerion's magnetometer. Needs numpy and pyulog.
 """
 import argparse
 import math
