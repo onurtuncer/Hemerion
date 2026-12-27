@@ -21,6 +21,7 @@
 
 #include "Hemerion/gps/fmu/gpsDynamicsModel.hpp"
 #include "Hemerion/gps/fmu/gpsNoiseModel.hpp"
+#include "Hemerion/gps/fmu/gpsOutage.hpp"
 #include "Hemerion/gps/fmu/ubxEmitter.hpp"
 #include "Hemerion/gps/ubxParser.hpp"
 
@@ -34,6 +35,7 @@ using hemerion::sensors::gps::fmu::GpsDynamicsModel;
 using hemerion::sensors::gps::fmu::GpsDynamicsVerdict;
 using hemerion::sensors::gps::fmu::GpsNoiseConfig;
 using hemerion::sensors::gps::fmu::GpsNoiseModel;
+using hemerion::sensors::gps::fmu::GpsOutage;
 using hemerion::sensors::gps::fmu::GpsTruthSample;
 using hemerion::sensors::gps::fmu::limits_for;
 using hemerion::sensors::gps::fmu::platform_from_code;
@@ -274,6 +276,20 @@ void test_invalidated_fix_decodes_as_no_fix()
   assert(decoded.num_satellites == 0);
 }
 
+// A scripted outage: none by default, half-open, and reported as a receiver without a solution reports it.
+void test_outage()
+{
+  GpsFix fix = good_fix();
+  assert(!GpsOutage{}.apply(0.0, fix) && fix.fix_type == GpsFixType::kFix3D);
+
+  const GpsOutage outage{ 60.0, 80.0 };
+  assert(!outage.covers(59.9) && outage.covers(60.0) && outage.covers(79.9) && !outage.covers(80.0));
+  assert(!outage.apply(59.9, fix) && fix.fix_type == GpsFixType::kFix3D);
+  assert(outage.apply(60.0, fix));
+  assert(fix.fix_type == GpsFixType::kNoFix && fix.num_satellites == 0 && fix.horizontal_accuracy_m >= 1000.0F);
+  assert(fix.latitude_deg == good_fix().latitude_deg);
+}
+
 }  // namespace
 
 int main()
@@ -285,6 +301,7 @@ int main()
   test_cocom_limits();
   test_reacquisition_hold_off();
   test_invalidated_fix_decodes_as_no_fix();
+  test_outage();
 
   std::puts("test_gps_dynamics: all checks passed");
   return 0;

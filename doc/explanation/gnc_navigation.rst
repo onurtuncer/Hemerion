@@ -589,8 +589,75 @@ NEES 7 to 34 at 200 s over three seeds. Letting the barometer correct only the v
 and not the tilt (a Schmidt update, one seed) keeps tilt honest, but the height
 error reaches hundreds of metres.
 
-The settings of rows 4 and 5, and the remedies, were set through temporary hooks
-that are not in the repository.
+The settings of row 4 and the remedies were set through temporary hooks that are
+not in the repository. Row 5 is ``--gps-outage`` today.
+
+.. _gnc_validity:
+
+When the estimate is valid
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+So the filter does not call its estimate valid before GNSS has aligned it
+(decided by Onur, 2026-12-25). Its own sigmas cannot tell, because they are what
+goes wrong. How much GNSS it needs was measured by taking the fix away after
+different times and flying on for 140 s: case 11, W20 8 m/s, nine seeds each.
+ANEES is over the last 70 s, the errors are at the end:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 22 20 20 19 19
+
+   * - GNSS before the loss
+     - ANEES tilt (2), mean
+     - Largest seed
+     - Horizontal error, median
+     - Horizontal error, largest
+   * - 1 s
+     - 5.8e5
+     - 3.1e6
+     - 2740 m
+     - 34 km
+   * - 5 s
+     - 85
+     - 230
+     - 1357 m
+     - 2200 m
+   * - 10 s
+     - 21
+     - 47
+     - 898 m
+     - 1737 m
+   * - 20 s
+     - 2.5
+     - 9.2
+     - 323 m
+     - 440 m
+   * - 30 s
+     - 1.8
+     - 6.4
+     - 317 m
+     - 706 m
+
+The first fix is far from enough: the gyro bias has to be learned, and that takes
+time. From 30 s the filter is consistent on average, so ``alignment_time_s`` is
+30 s. Single seeds are still overconfident by up to a factor of two in tilt sigma.
+
+* **It counts time with fixes,** not time since the first one. A gap counts as
+  1 s at most, and a barometer or magnetometer counts for nothing.
+* **It stays valid when GNSS is lost.** The sigmas then grow, and they are honest.
+* **It is reported three ways:** ``NavigationFilter::validity()``, the critical
+  fault 0x0205 in the ``FaultRegistry``, and ``nav_valid`` of the GNC FMU.
+  Nothing acts on it yet. ``--feedback nav`` flies on the estimate from t = 0,
+  because the host hands the true state over.
+* **The time is for a turn-on bias of 1e-3 rad/s and near-level flight.** A
+  worse gyro, or an attitude that is not handed over, needs its own measurement.
+  A gyro bias measured standing still would shorten it; that is part of the
+  alignment still to be written.
+
+The Monte Carlo batch judges accordingly. ``11-outage`` is case 11 with GNSS for
+60 s and then none: it must be valid, not overconfident, and within 150 m, 4 m/s
+and 0.5° rms. Those limits are about twice what 11 seeds gave. Case 12 passes when
+its estimate is never called valid.
 
 .. _gnc_target_timing:
 

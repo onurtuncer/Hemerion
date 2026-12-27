@@ -176,6 +176,16 @@ inline constexpr float kNoFixAccuracyM = 1000.0F;
 /// The same fallback for the velocity accuracy, `sAcc` [m/s].
 inline constexpr float kNoFixSpeedAccuracyMps = 100.0F;
 
+/// What a receiver reports for an epoch without a solution. Position and velocity keep the invalid one.
+inline void invalidate_fix(GpsFix& fix)
+{
+  fix.fix_type = GpsFixType::kNoFix;
+  fix.num_satellites = 0;
+  fix.horizontal_accuracy_m = kNoFixAccuracyM;
+  fix.vertical_accuracy_m = kNoFixAccuracyM;
+  fix.speed_accuracy_mps = kNoFixSpeedAccuracyMps;
+}
+
 /// Why a fix was (or was not) invalidated. Ordered checks: the first limit
 /// that trips is the one reported.
 enum class GpsDynamicsVerdict : std::uint8_t
@@ -225,11 +235,7 @@ public:
     const GpsDynamicsVerdict verdict = evaluate(truth);
     if (verdict != GpsDynamicsVerdict::kValid)
     {
-      fix.fix_type = GpsFixType::kNoFix;
-      fix.num_satellites = 0;
-      fix.horizontal_accuracy_m = kNoFixAccuracyM;
-      fix.vertical_accuracy_m = kNoFixAccuracyM;
-      fix.speed_accuracy_mps = kNoFixSpeedAccuracyMps;
+      invalidate_fix(fix);
     }
     return verdict;
   }

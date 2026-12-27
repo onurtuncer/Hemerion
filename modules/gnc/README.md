@@ -132,6 +132,7 @@ master in lockstep instead of as a separate process:
   every model has left initialisation, so they are latched, and the filter started, at the first `do_step`.
 * **Variables:** all listed in `doc/reference/gnc_fmu.rst`; `scripts/check_gnc_fmu_reference.py` keeps that page and the
   FMU in step.
+* **Validity:** `nav_valid` becomes 1 after 30 s of GNSS (`alignment_time_s`); do not use the estimate before.
 * **Magnetometer:** off by default. `use_magnetometer` = 1 (host option `--gnc-mag <uT>`) also drives the MMC5983MA
   and fuses it. `mag_cal_*` hold a hard- and soft-iron calibration, applied before the filter (`--mag-calibrate`).
 

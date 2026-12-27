@@ -31,6 +31,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <span>
@@ -94,6 +95,27 @@ inline void parse_csv_doubles(const char* text, std::span<double> out, const cha
   {
     bad();
   }
+}
+
+/// The scripted GNSS outage of --gps-outage: no fix for epochs valid in [start_s, end_s). The default is none.
+struct GpsOutageOption
+{
+  double start_s = 0.0;
+  double end_s = 0.0;
+  [[nodiscard]] bool set() const { return end_s > start_s; }
+};
+
+/// @brief Parses "start,end" in seconds: not negative, the end after the start.
+[[nodiscard]] inline GpsOutageOption parse_gps_outage(const char* text)
+{
+  constexpr const char* kGrammar = "start,end in s, with 0 <= start < end";
+  std::array<double, 2> t{};
+  parse_csv_doubles(text, t, "--gps-outage", kGrammar);
+  if (!(t[0] >= 0.0 && t[1] > t[0]))
+  {
+    throw std::invalid_argument(std::string("--gps-outage takes ") + kGrammar);
+  }
+  return { t[0], t[1] };
 }
 
 // ---------------------------------------------------------------------------

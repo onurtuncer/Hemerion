@@ -15,8 +15,8 @@ The criteria, and why (doc/gnc_navigation.rst, "Judging", says the same at more 
 
   Consistency   The Monte Carlo ANEES of position, velocity, tilt and yaw inside its 95 % chi-square band for
                 at least 80 % of the samples (a consistent filter puts about 95 % there; 80 leaves room for the
-                band's own sampling scatter and the diagonal NEES). In degraded mode (case 12) the filter may
-                be pessimistic -- it has little to go on -- but must not be overconfident: at most 20 % above.
+                band's own sampling scatter and the diagonal NEES). After a loss of GNSS (11-outage) the filter
+                may be pessimistic but must not be overconfident: at most 20 % above.
   NIS           Pooled GNSS position and velocity NIS within 20 % of 3: the measurement model matches the
                 receiver. The barometer is reported (a NIS far below 1 is noise set conservatively, which is
                 safe), and fails only above 1.5.
@@ -25,8 +25,11 @@ The criteria, and why (doc/gnc_navigation.rst, "Judging", says the same at more 
                 tilt 0.5 deg. Yaw 2 deg on 13.3 and 13.4, whose turn and offset make heading observable; no
                 yaw bound on case 11, where heading is not observable without a magnetometer and only its
                 honesty is judged.
-  Degraded      Case 12: no 3D fix in any run (otherwise the case no longer tests what it is for), and tilt
-                rms below 5 deg -- the filter stays upright on the IMU and the barometer.
+  Outage        11-outage: case 11 with GNSS for 60 s, then none for 140 s. Declared valid in every run; mean over
+                the seeds of the rms error at most 150 m, 4 m/s and 0.5 deg of tilt, about twice what 11 seeds
+                gave (86 m, 2.0 m/s, 0.25 deg; 2026-12-25).
+  Never aligned Case 12: no 3D fix in any run (otherwise the case no longer tests what it is for), and the estimate
+                never declared valid. Its consistency is reported as notes: without GNSS from the start it is lost.
 
 The window is the aggregate's: run the aggregation with --from-s 10 (what step10-monte-carlo.yml does), past
 the first convergence and through the manoeuvres (13.3 turns at 15 s, 13.4 steps at 20 s).
@@ -51,9 +54,10 @@ Criterion = tuple[str, str, str, float, str]
 OPS: dict[str, Callable[[float, float], bool]] = {"<=": operator.le, ">=": operator.ge, "==": operator.eq}
 
 
-def _consistency(blocks: tuple[str, ...], degraded: bool = False) -> list[Criterion]:
-    if degraded:
-        return [(f"{b} ANEES above band", f"consistency.{b}.above", "<=", 0.20, "fail") for b in blocks]
+def _consistency(blocks: tuple[str, ...], no_gnss: str = "") -> list[Criterion]:
+    """`no_gnss`: the level of a flight without GNSS, judged for overconfidence only."""
+    if no_gnss:
+        return [(f"{b} ANEES above band", f"consistency.{b}.above", "<=", 0.20, no_gnss) for b in blocks]
     return [(f"{b} ANEES in band", f"consistency.{b}.in_band", ">=", 0.80, "fail") for b in blocks]
 
 
@@ -77,13 +81,18 @@ _HEADING: list[Criterion] = [("yaw rms [deg]", "figures.yaw_rms.mean", "<=", 2.0
 
 CRITERIA: dict[str, list[Criterion]] = {
     "11": _consistency(_BLOCKS) + _GNSS_NIS + _BARO_NIS + _GNSS_ACCURACY,
+    "11-outage": [("declared valid in every run", "figures.nav_valid.min", "==", 1, "fail"),
+                  ("position rms [m]", "figures.position_rms.mean", "<=", 150.0, "fail"),
+                  ("velocity rms [m/s]", "figures.velocity_rms.mean", "<=", 4.0, "fail"),
+                  ("tilt rms [deg]", "figures.tilt_rms.mean", "<=", 0.5, "fail")]
+    + _consistency(_BLOCKS, no_gnss="fail") + _GNSS_NIS + _BARO_NIS,
     "12": [("3D fixes over the batch", "nis.gnss_position.updates", "==", 0, "fail"),
-           ("tilt rms [deg]", "figures.tilt_rms.mean", "<=", 5.0, "fail")]
-    + _consistency(_BLOCKS, degraded=True) + _BARO_NIS,
+           ("declared valid in no run", "figures.nav_valid.max", "==", 0, "fail")]
+    + _consistency(_BLOCKS, no_gnss="note"),
     "13.3": _consistency(_BLOCKS) + _GNSS_NIS + _BARO_NIS + _GNSS_ACCURACY + _HEADING,
     "13.4": _consistency(_BLOCKS) + _GNSS_NIS + _BARO_NIS + _GNSS_ACCURACY + _HEADING,
 }
-ROLE = {"11": "baseline", "12": "degraded mode (no GNSS)", "13.3": "heading change", "13.4": "lateral offset"}
+ROLE = {"11": "baseline", "11-outage": "GNSS lost after 60 s", "12": "never aligned (no GNSS)", "13.3": "heading change", "13.4": "lateral offset"}
 
 
 def lookup(report: dict, path: str) -> float | None:
@@ -162,7 +171,7 @@ def main() -> int:
         except (OSError, ValueError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             return 2
-    verdicts.sort(key=lambda v: [int(p) for p in v["case"].split(".")])
+    verdicts.sort(key=lambda v: ([int(p) for p in v["case"].removesuffix("-outage").split(".")], v["case"]))
     text = markdown(verdicts)
     if args.markdown is not None:
         args.markdown.parent.mkdir(parents=True, exist_ok=True)

@@ -335,6 +335,8 @@ public:
     // The epoch index is the GNSS validity time: a restarted run counts its epochs from one again.
     epochs_ = 0;
     nis_sum_ = {};
+    nav_valid_ = 0;
+    nav_valid_since_s_ = -1.0;
     nis_count_ = {};
     gnss_delay_max_s_ = 0.0;
   }
@@ -404,6 +406,9 @@ private:
         .setCausality(causality_t::PARAMETER)
         .setVariability(variability_t::FIXED)
         .setDescription("A sensor is unhealthy after this many of its measurements in a row were gated");
+    parameter("alignment_time_s",
+              &alignment_time_s_,
+              "GNSS-aided time after which the estimate is declared valid [s]; 0: at the first fix");
     parameter("init_sigma_attitude_rad", &sigma_.attitude_rad, "Initial attitude sigma, world frame [rad]");
     parameter("init_sigma_velocity_m_s", &sigma_.velocity_m_s, "Initial velocity sigma [m/s]");
     parameter("init_sigma_position_m", &sigma_.position_m, "Initial position sigma [m]");
@@ -497,6 +502,7 @@ private:
     counter("unhealthy_baro", &counters_.unhealthy[2], "1 while the barometer is gated, over and over");
     counter("updates_too_old", &counters_.too_old, "Measurements older than the rewind window: refused");
     counter("rewinds", &counters_.rewinds, "Late measurements applied by rewind and replay");
+    counter("nav_valid", &nav_valid_, "1 once GNSS has aligned the filter; before that, do not fly on the estimate");
     const auto mean = [this](const char* name, double* value, const char* description) {
       register_real(name, value)
           .setCausality(causality_t::OUTPUT)
@@ -506,6 +512,7 @@ private:
     mean("nis_mean_gnss_position", nis_mean_.data(), "Mean NIS of the GNSS position updates so far (expected 3)");
     mean("nis_mean_gnss_velocity", &nis_mean_[1], "Mean NIS of the GNSS velocity updates so far (expected 3)");
     mean("nis_mean_baro", &nis_mean_[2], "Mean NIS of the barometer updates so far (expected 1)");
+    mean("nav_valid_since_s", &nav_valid_since_s_, "Simulation time at which nav_valid became 1 [s]; -1 before");
     mean("gnss_delay_max_s", &gnss_delay_max_s_, "Largest validity-to-application delay of a GNSS update [s]");
   }
 
@@ -677,6 +684,10 @@ private:
         !filter_->setReplayBudget(static_cast<std::uint32_t>(replay_intervals_per_step_)))
     {
       throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] replay_intervals_per_step must be 0, or 2 and more");
+    }
+    if (!filter_->setAlignmentTime(alignment_time_s_))
+    {
+      throw fmu4cpp::fatal_error("[hemerion_gnc_fmu] alignment_time_s must not be negative");
     }
     if (!filter_->initialise(frame, qc, 0.0, x0, initialCovarianceUpper(x0, sigma_)))
     {
@@ -960,6 +971,11 @@ private:
     counters_.too_old = static_cast<int>(c.measurementsTooOld);
     counters_.rewinds = static_cast<int>(c.rewinds);
     replaying_ = filter_->replaying() ? 1 : 0;
+    if (nav_valid_ == 0 && filter_->validity() == NavigationValidity::kValid)
+    {
+      nav_valid_ = 1;
+      nav_valid_since_s_ = start_time_s_ + filter_->time();
+    }
     for (std::size_t k = 0; k < nis_mean_.size(); ++k)
     {
       nis_mean_[k] = nis_count_[k] > 0 ? nis_sum_[k] / static_cast<double>(nis_count_[k]) : 0.0;
@@ -1006,6 +1022,9 @@ private:
   double mag_sigma_ut_ = static_cast<double>(MagReading{}.sigma_ut);
   double mag_latency_s_ = 0.004;
   double gate_nis_mag_ = 0.0;
+  double alignment_time_s_ = kDefaultAlignmentTime_s;
+  int nav_valid_ = 0;
+  double nav_valid_since_s_ = -1.0;
   MagCorrection mag_correction_;  ///< identity until the master sets it
   InitialSigma sigma_;
   int gps_port_ = 5762;
