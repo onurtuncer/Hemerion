@@ -71,7 +71,16 @@ Fly the autopilot on the estimate
 .. code-block:: bash
 
    ./f16_autopilot_ecos/f16_autopilot_cosim --case 13.3 --rtf 0 --gnc --feedback nav \
-       --gps-latency 0.1 --gnc-replay 4
+       --gnc-mag 0.5 --command-delay 40 --stop 100 --gps-latency 0.1 --gnc-replay 4
+
+The autopilot flies on the plant's true state until the estimate is valid, and
+the host says when it changes over::
+
+   [cosim] autopilot on the estimate from t = 30.204 s
+
+``--command-delay`` moves the manoeuvre behind that. Without it the turn is over
+before the estimate is used. To fly on the estimate from t = 0, as before
+2026-12-25, use ``--feedback-from start`` instead.
 
 Then check the flight, the ailerons included, with
 ``examples/f16_autopilot_ecos/verify_trajectory.py --case 13.3``. If the host

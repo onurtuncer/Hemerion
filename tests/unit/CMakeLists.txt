@@ -23,6 +23,13 @@ add_executable(test_hemerion_example_environment test_example_environment.cpp)
 target_include_directories(test_hemerion_example_environment PRIVATE "${CMAKE_SOURCE_DIR}/examples/common")
 target_link_libraries(test_hemerion_example_environment PRIVATE hemerion_test_support)
 
+# What the autopilot flies on when its feedback changes from the plant to the estimate.
+add_executable(test_hemerion_blended_pose test_blended_pose.cpp)
+target_include_directories(test_hemerion_blended_pose PRIVATE "${CMAKE_SOURCE_DIR}/examples/f16_autopilot_ecos")
+target_link_libraries(test_hemerion_blended_pose PRIVATE hemerion_test_support)
+add_test(NAME examples.blended_pose COMMAND test_hemerion_blended_pose)
+set_tests_properties(examples.blended_pose PROPERTIES LABELS "unit")
+
 # The magnetometer calibration before a flight (examples/common/mag_calibration.hpp).
 add_executable(test_hemerion_mag_calibration_run test_mag_calibration_run.cpp)
 target_include_directories(test_hemerion_mag_calibration_run PRIVATE "${CMAKE_SOURCE_DIR}/examples/common")

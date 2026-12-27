@@ -25,10 +25,18 @@
 /// autopilot asks for 10 deg of bank per degree of track error, so such a step drives the ailerons to their stops. The
 /// attitude and the altitude therefore reach the autopilot through BlendedPose: carried forward by the corrected gyro
 /// and the estimated vertical speed at full rate, without lag, and drawn to the estimate with a time constant.
+///
+/// **Validity (`--feedback-from`).** Until the GNC FMU declares its estimate valid (`nav_valid`), every value comes
+/// from the plant, over the same connections as with `truth`: it stands in for whatever flies the aircraft while the
+/// filter aligns. The blending starts from there, so the change to the estimate is not a step. With `start` the
+/// estimate is used from its first sample on.
 
 #pragma once
 
+#include "ecos/model_instance.hpp"
 #include "ecos/structure/simulation_structure.hpp"
+
+#include "blended_pose.hpp"
 
 #include <algorithm>
 #include <array>
@@ -81,9 +89,15 @@ enum class Feedback
   return "truth";
 }
 
-/// Connects to the autopilot the plant outputs this mode still takes from the plant.
-inline void connect_plant_feedback(ecos::simulation_structure& ss, Feedback feedback)
+/// Connects to the autopilot the plant outputs this mode takes from the plant: all of them, unless it flies on the
+/// estimate from the start. Ecos transfers a connection at the end of a step, so what NavFeedback writes between two
+/// steps overrides it.
+inline void connect_plant_feedback(ecos::simulation_structure& ss, Feedback feedback, bool from_start)
 {
+  if (!from_start)
+  {
+    feedback = Feedback::kTruth;
+  }
   const auto connect = [&ss](const std::string& name) {
     const std::string from = "f16::out." + name;
     const std::string to = "ap::fb." + name;
@@ -126,106 +140,19 @@ struct AirData
   return { vt, std::atan2(w, u), vt > 0.0 ? std::asin(std::clamp(v / vt, -1.0, 1.0)) : 0.0 };
 }
 
-/// Attitude (NED from body) and altitude that follow the estimate without its steps.
-class BlendedPose
-{
-public:
-  using Matrix = std::array<std::array<double, 3>, 3>;
-  using Vector = std::array<double, 3>;
-
-  /// One step of `dt` seconds with body rates `w` [rad/s] and vertical speed `v_down` [m/s], then towards the estimate
-  /// by dt / tau of the difference. tau = 0, and the first call, take the estimate as it is.
-  void update(const Matrix& estimate, double altitude, const Vector& w, double v_down, double dt, double tau)
-  {
-    if (!started_ || !(tau > 0.0))
-    {
-      attitude_ = estimate;
-      altitude_ = altitude;
-      started_ = true;
-      return;
-    }
-    const double gain = std::min(dt / tau, 1.0);
-    attitude_ = multiply(attitude_, rotation({ w[0] * dt, w[1] * dt, w[2] * dt }));
-    Matrix error{};  // attitude^T estimate
-    for (std::size_t r = 0; r < 3; ++r)
-    {
-      for (std::size_t c = 0; c < 3; ++c)
-      {
-        for (std::size_t k = 0; k < 3; ++k)
-        {
-          error[r][c] += attitude_[k][r] * estimate[k][c];
-        }
-      }
-    }
-    const Vector axis = { 0.5 * (error[2][1] - error[1][2]),
-                          0.5 * (error[0][2] - error[2][0]),
-                          0.5 * (error[1][0] - error[0][1]) };
-    const double sine = std::sqrt((axis[0] * axis[0]) + (axis[1] * axis[1]) + (axis[2] * axis[2]));
-    const double scale = sine > 1e-9 ? gain * std::asin(std::min(sine, 1.0)) / sine : gain;
-    attitude_ = multiply(attitude_, rotation({ axis[0] * scale, axis[1] * scale, axis[2] * scale }));
-    altitude_ -= v_down * dt;
-    altitude_ += (altitude - altitude_) * gain;
-  }
-
-  [[nodiscard]] double yaw() const { return std::atan2(attitude_[1][0], attitude_[0][0]); }
-  [[nodiscard]] double pitch() const { return -std::asin(std::clamp(attitude_[2][0], -1.0, 1.0)); }
-  [[nodiscard]] double roll() const { return std::atan2(attitude_[2][1], attitude_[2][2]); }
-  [[nodiscard]] double altitude() const { return altitude_; }
-
-  /// NED from body, from yaw, pitch and roll [rad].
-  [[nodiscard]] static Matrix from_euler(double yaw, double pitch, double roll)
-  {
-    const double cy = std::cos(yaw);
-    const double sy = std::sin(yaw);
-    const double cp = std::cos(pitch);
-    const double sp = std::sin(pitch);
-    const double cr = std::cos(roll);
-    const double sr = std::sin(roll);
-    return { { { cy * cp, (cy * sp * sr) - (sy * cr), (cy * sp * cr) + (sy * sr) },
-               { sy * cp, (sy * sp * sr) + (cy * cr), (sy * sp * cr) - (cy * sr) },
-               { -sp, cp * sr, cp * cr } } };
-  }
-
-private:
-  static Matrix multiply(const Matrix& a, const Matrix& b)
-  {
-    Matrix out{};
-    for (std::size_t r = 0; r < 3; ++r)
-    {
-      for (std::size_t c = 0; c < 3; ++c)
-      {
-        out[r][c] = (a[r][0] * b[0][c]) + (a[r][1] * b[1][c]) + (a[r][2] * b[2][c]);
-      }
-    }
-    return out;
-  }
-
-  /// The rotation by the vector v [rad] (Rodrigues).
-  static Matrix rotation(const Vector& v)
-  {
-    const double angle = std::sqrt((v[0] * v[0]) + (v[1] * v[1]) + (v[2] * v[2]));
-    const double a = angle > 1e-9 ? std::sin(angle) / angle : 1.0;
-    const double b = angle > 1e-9 ? (1.0 - std::cos(angle)) / (angle * angle) : 0.5;
-    const double c = std::cos(angle);
-    return { { { c + (b * v[0] * v[0]), (b * v[0] * v[1]) - (a * v[2]), (b * v[0] * v[2]) + (a * v[1]) },
-               { (b * v[0] * v[1]) + (a * v[2]), c + (b * v[1] * v[1]), (b * v[1] * v[2]) - (a * v[0]) },
-               { (b * v[0] * v[2]) - (a * v[1]), (b * v[1] * v[2]) + (a * v[0]), c + (b * v[2] * v[2]) } } };
-  }
-
-  bool started_ = false;
-  Matrix attitude_{};
-  double altitude_ = 0.0;
-};
-
 /// Writes the autopilot's feedback from the GNC FMU's outputs. Needs the `gnc` model.
 class NavFeedback
 {
 public:
   /// @param step_s  communication step  @param blend_s  time constant of the blending; 0 for the raw estimate
-  NavFeedback(const ecos::simulation& sim, Feedback feedback, double step_s, double blend_s)
+  /// @param from_start  use the estimate before it is valid too
+  NavFeedback(const ecos::simulation& sim, Feedback feedback, double step_s, double blend_s, bool from_start)
     : inertial_air_data_(feedback == Feedback::kNavInertial)
     , step_s_(step_s)
     , blend_s_(blend_s)
+    , from_start_(from_start)
+    , autopilot_(sim.get_instance("ap"))
+    , valid_(integer(sim, "gnc::nav_valid"))
     , imu_count_(integer(sim, "gnc::imu_count"))
     , baro_count_(integer(sim, "gnc::baro_count"))
     , latitude_(real(sim, "gnc::lat_deg"))
@@ -239,6 +166,10 @@ public:
     , velocity_{ real(sim, "gnc::v_north_m_s"), real(sim, "gnc::v_east_m_s"), real(sim, "gnc::v_down_m_s") }
     , gyro_{ real(sim, "gnc::imu_p_rad_s"), real(sim, "gnc::imu_q_rad_s"), real(sim, "gnc::imu_r_rad_s") }
     , bias_{ real(sim, "gnc::bg_x_rad_s"), real(sim, "gnc::bg_y_rad_s"), real(sim, "gnc::bg_z_rad_s") }
+    , plant_altitude_(real(sim, "f16::out.alt_m"))
+    , plant_yaw_(real(sim, "f16::out.yaw_rad"))
+    , plant_pitch_(real(sim, "f16::out.pitch_rad"))
+    , plant_roll_(real(sim, "f16::out.roll_rad"))
     , fb_altitude_(real(sim, "ap::fb.alt_m"))
     , fb_yaw_(real(sim, "ap::fb.yaw_rad"))
     , fb_pitch_(real(sim, "ap::fb.pitch_rad"))
@@ -249,17 +180,28 @@ public:
     , fb_beta_(real(sim, "ap::fb.beta_deg"))
     , fb_rate_{ real(sim, "ap::fb.p_rad_s"), real(sim, "ap::fb.q_rad_s"), real(sim, "ap::fb.r_rad_s") }
   {
+    if (autopilot_ == nullptr)
+    {
+      throw std::runtime_error("--feedback: no model ap");
+    }
   }
 
-  /// True once an IMU sample has given an estimate. Until then the autopilot keeps its start-up values.
+  /// True once an IMU sample has given an estimate.
   [[nodiscard]] bool ready() const { return imu_count_->get_value() > 0; }
+  /// True while the autopilot flies on the estimate: from when it is valid on, or from its first sample.
+  [[nodiscard]] bool on_estimate() const { return ready() && (from_start_ || valid_->get_value() != 0); }
   [[nodiscard]] double latitude_deg() const { return latitude_->get_value(); }
   [[nodiscard]] double longitude_deg() const { return longitude_->get_value(); }
 
   void write()
   {
-    if (!ready())
+    if (!on_estimate())
     {
+      // With from_start, the few steps before the first sample keep the start-up values, as they always did.
+      if (!from_start_)
+      {
+        follow_plant();
+      }
       return;
     }
     const std::array<double, 3> velocity = { velocity_[0]->get_value(),
@@ -281,10 +223,22 @@ public:
     fb_yaw_->set_value(pose_.yaw());
     fb_pitch_->set_value(pose_.pitch());
     fb_roll_->set_value(pose_.roll());
-    if (!inertial_air_data_)
+    if (inertial_air_data_)
     {
-      return;
+      write_air_data(velocity);
     }
+    if (!from_start_)
+    {
+      // Now, not at the next step, so that the truth log has what the autopilot flies on, not the plant's values that
+      // the connections have just delivered.
+      autopilot_->get_properties().apply_sets();
+      autopilot_->get_properties().apply_gets();
+    }
+  }
+
+private:
+  void write_air_data(const std::array<double, 3>& velocity)
+  {
     constexpr double kDegPerRad = 180.0 / std::numbers::pi;
     const AirData air = still_air_data(velocity, pose_.yaw(), pose_.pitch(), pose_.roll());
     fb_airspeed_->set_value(air.vt_m_s);
@@ -297,7 +251,13 @@ public:
     }
   }
 
-private:
+  /// Follow the plant, so the blending starts from what the autopilot flies on.
+  void follow_plant()
+  {
+    pose_.set(BlendedPose::from_euler(plant_yaw_->get_value(), plant_pitch_->get_value(), plant_roll_->get_value()),
+              plant_altitude_->get_value());
+  }
+
   using Real = ecos::property_t<double>*;
   using Integer = ecos::property_t<int>*;
 
@@ -322,7 +282,10 @@ private:
   bool inertial_air_data_;
   double step_s_;
   double blend_s_;
+  bool from_start_;
+  ecos::model_instance* autopilot_;
   BlendedPose pose_;
+  Integer valid_;
   Integer imu_count_;
   Integer baro_count_;
   Real latitude_;
@@ -336,6 +299,10 @@ private:
   std::array<Real, 3> velocity_;
   std::array<Real, 3> gyro_;
   std::array<Real, 3> bias_;
+  Real plant_altitude_;
+  Real plant_yaw_;
+  Real plant_pitch_;
+  Real plant_roll_;
   Real fb_altitude_;
   Real fb_yaw_;
   Real fb_pitch_;
