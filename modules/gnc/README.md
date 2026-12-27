@@ -139,8 +139,9 @@ Case 11, seed 11, 20 s, unpaced: position 0.52 m rms, velocity 0.035 m/s, attitu
 3 sigma, NIS 2.65 / 2.83 / 0.12; two runs give byte-identical estimates.
 
 Over seeds: `scripts/run_navigation_batch.py` (one run per seed) and `scripts/aggregate_navigation_batch.py` (Monte
-Carlo ANEES and pooled NIS), on Linux through `.github/workflows/step10-monte-carlo.yml`. The first 50-seed batch and
-what it says about yaw and case 12: `doc/explanation/gnc_navigation.rst`, "Monte Carlo batch".
+Carlo ANEES and pooled NIS), on Linux through `.github/workflows/step10-monte-carlo.yml`. The latest 50-seed
+campaign, at 250 Hz, and what it says about tilt, yaw and case 12: `doc/explanation/gnc_navigation.rst`, "Fifty seeds at
+250 Hz".
 
 ## Dependencies once implemented
 

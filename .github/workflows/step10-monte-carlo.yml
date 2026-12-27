@@ -9,9 +9,9 @@ name: Step 10 Monte Carlo (gnc.fmu over seeds)
 # not enforced: a failing case does not fail the run.
 #
 # gnc.fmu runs in lockstep, so the runs are unpaced (--rtf 0) and a seed's
-# result is a function of the seed alone. On a hosted runner 10 seeds of a
-# 200 s window took 23 to 47 min (0.7 to 1.4 s of wall time per simulated
-# second; first batch, 2026-12-07). The cases judged: 11 (baseline), 12
+# result is a function of the seed alone. On a hosted runner a
+# flight took 27 to 60 s for a 200 s window and 46 to 83 s for 240 s (run
+# 51759571786, 2026-12-25), so 10 seeds take 5 to 14 min. The cases judged: 11 (baseline), 12
 # (degraded mode: no GNSS fix, barometer below its rated floor), both through
 # f16_trim_cosim, and 13.3 (heading change) and 13.4 (lateral offset) through
 # f16_autopilot_cosim. 13.1 and 13.2 fly too, without criteria.
@@ -160,7 +160,7 @@ jobs:
     name: case ${{ matrix.case }} seeds ${{ matrix.first }}-${{ matrix.last }}
     needs: plan
     runs-on: ubuntu-24.04
-    # 50 seeds x 200 s at up to 1.4 s per simulated second is about 4 h; each run is capped by the runner at
+    # 50 seeds x 240 s took at most 83 s each, about 70 min; the limit leaves room. Each run is capped at
     # max(600 s, 3 x duration + 300 s).
     timeout-minutes: 300
     strategy:
