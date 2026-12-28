@@ -5,9 +5,9 @@
  *
  * AETHERION-GENERATED-ESTIMATOR-CODE
  * Generated file. Do not edit; change the generator and regenerate.
- * Generator: Aetherion generate_ekf_c, commit 831b9f07b75d2b92fc9653a742667ff3b3fabbdc
+ * Generator: Aetherion generate_ekf_c, commit 16e4339f793f6647a2e19807dc1a9aaf48a9a548
  * CppADCodeGen: 2.5.0
- * Configuration: nav-baro-gnss-mag19, left-invariant, with covariance reset, hash 0xe5a7dd8bcdee373e
+ * Configuration: nav-baro-gnss-mag19, left-invariant, with covariance reset, GNSS updates relinearised, hash 0x1e66518a95f456f1
  * Not to be committed to, installed from or released with the Aetherion
  * repository.
  */
