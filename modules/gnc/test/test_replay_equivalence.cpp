@@ -203,6 +203,24 @@ bool fileContains(const std::string& path, const char* needle)
   ss << is.rdbuf();
   return ss.str().find(needle) != std::string::npos;
 }
+/// A fix the gate stops: the NIS is the one of the first linearisation, and nothing changes.
+template <typename Reporter>
+void checkGatedFix(const hemerion::gnc::SquareRootFilter& ekf,
+                   bool position,
+                   const std::array<float, 3>& y,
+                   const std::array<float, 9>& c,
+                   double nis,
+                   Reporter& rep)
+{
+  hemerion::gnc::SquareRootFilter gated = ekf;
+  const auto gate = static_cast<float>(0.5 * nis);
+  const auto g = position ? gated.updateGnssPosition(y.data(), c.data(), gate) :
+                            gated.updateGnssVelocity(y.data(), c.data(), gate);
+  rep.check(g.gated && !g.applied && !g.rejected, "gnss gated");
+  rep.check(std::fabs(static_cast<double>(g.nis) - nis) <= 1e-2 * nis, "gated nis");
+  rep.check(gated.state() == ekf.state() && gated.factor() == ekf.factor(), "a gated fix changes nothing");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -292,14 +310,7 @@ int main(int argc, char** argv)
         y[i] = static_cast<float>(r.input[i]);
       for (std::size_t i = 0; i < c.size(); ++i)
         c[i] = static_cast<float>(r.input[3 + i]);
-      // A fix the gate stops: the NIS is the one of the first linearisation, and nothing changes.
-      SquareRootFilter gated = ekf;
-      const auto gate = static_cast<float>(0.5 * r.nis);
-      const UpdateResult g = r.kind == "gnss_position" ? gated.updateGnssPosition(y.data(), c.data(), gate) :
-                                                         gated.updateGnssVelocity(y.data(), c.data(), gate);
-      rep.check(g.gated && !g.applied && !g.rejected, "gnss gated");
-      rep.check(std::fabs(static_cast<double>(g.nis) - r.nis) <= 1e-2 * r.nis, "gated nis");
-      rep.check(gated.state() == ekf.state() && gated.factor() == ekf.factor(), "a gated fix changes nothing");
+      checkGatedFix(ekf, r.kind == "gnss_position", y, c, r.nis, rep);
       u = r.kind == "gnss_position" ? ekf.updateGnssPosition(y.data(), c.data()) :
                                       ekf.updateGnssVelocity(y.data(), c.data());
     }
