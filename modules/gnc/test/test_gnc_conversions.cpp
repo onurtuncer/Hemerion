@@ -197,12 +197,14 @@ void testInitialState()
   const auto turned = physicalVariance(x, body.data());
   for (std::size_t i = 0; i < kErrorDim; ++i)
   {
-    double want = static_cast<double>(i + 1);
+    auto want = static_cast<double>(i + 1);
     if (i < 9)
     {
+      const std::size_t row = i % 3;
+      const std::size_t block = i - row;
       want = 0.0;
       for (std::size_t c = 0; c < 3; ++c)
-        want += R[3 * (i % 3) + c] * R[3 * (i % 3) + c] * static_cast<double>(3 * (i / 3) + c + 1);
+        want += R[3 * row + c] * R[3 * row + c] * static_cast<double>(block + c + 1);
     }
     close(turned[i], want, 1e-6, "variance turned to LCI", i);
   }
