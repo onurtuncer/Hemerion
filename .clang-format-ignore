@@ -11,3 +11,7 @@
 #   --check mode, which compares the committed file byte for byte against what
 #   the .COF would produce.
 modules/sensors/include/Hemerion/mag/wmm_coefficients.h
+#
+#   hemerion_ekf.h -- written by Aetherion's generate_ekf_c. Its layout is the
+#   generator's, so a redelivery shows only what the generator changed.
+modules/gnc/src/hemerion_ekf.h
