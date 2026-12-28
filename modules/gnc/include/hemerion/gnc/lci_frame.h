@@ -18,7 +18,8 @@
 /// 0.47 m per millisecond at the Earth's radius.
 ///
 /// Transcribed from Aetherion's LciFrame.h, MeasurementModels.h (gnssPositionLci, gnssVelocityLci, nedToLci),
-/// Replay/TruthState.h (truthToState) and EKF.h (covarianceFromPhysical, right-invariant), all at eb787c2.
+/// Replay/TruthState.h (truthToState) and EKF.h (covarianceFromPhysical), at eb787c2; the last one, left-invariant, at
+/// 831b9f0.
 #pragma once
 
 #include <cstddef>
@@ -155,9 +156,10 @@ struct InitialSigma
   double magBias_ut = 2.0;
 };
 
-/// Initial covariance, upper triangle row by row, in the right-invariant error coordinates the filter carries,
-/// mapped from a diagonal one in physical coordinates at state x: P = J P_phys J^T with dv = nu + [phi]x v and
-/// dp = rho + [phi]x p (Aetherion's InvariantEKF::covarianceFromPhysical, right-invariant).
+/// Initial covariance, upper triangle row by row, in the left-invariant error coordinates the filter carries, mapped
+/// from a diagonal one in physical coordinates at state x: P = J P_phys J^T, where phi, nu and rho are the attitude,
+/// velocity and position errors in body axes, J = blockdiag(R^T, R^T, R^T, I) (Aetherion's
+/// InvariantEKF::covarianceFromPhysical).
 [[nodiscard]] etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootFilter::State& x,
                                                                              const InitialSigma& sigma);
 

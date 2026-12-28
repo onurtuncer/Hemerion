@@ -24,8 +24,9 @@ static_assert(HEMERION_EKF_STATE_DIM == hemerion::gnc::kStateDim,
               "generated state packing differs from the skeleton's");
 static_assert(HEMERION_EKF_FRAME_DIM == hemerion::gnc::kFrameDim,
               "generated frame packing differs from the skeleton's");
-static_assert(HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT == 1,
-              "the skeleton is generated for the right-invariant error");
+static_assert(HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT == 0,
+              "lci_frame.cpp maps physical sigmas to the left-invariant error");
+static_assert(HEMERION_EKF_COVARIANCE_RESET == 1, "update() applies the covariance reset");
 
 namespace hemerion::gnc
 {
@@ -364,10 +365,27 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
   if (!allFinite(rout.data(), kStateDim) || !std::isfinite(nis))
     return out;
 
+  // The covariance reset: S describes the error about the estimate before the correction. S <- J S re-expresses it
+  // about the corrected one. J is the identity outside the navigation block; its zeros are skipped.
+  etl::array<double, HEMERION_EKF_COVARIANCE_RESET_N_OUT> reset{};
+  hemerion_ekf_covariance_reset(delta.data(), reset.data());
+  if (!allFinite(reset.data(), HEMERION_EKF_COVARIANCE_RESET_N_OUT))
+    return out;
+  etl::array<double, n * n> resetS{};
+  for (std::size_t r = 0; r < n; ++r)
+    for (std::size_t k = 0; k < n; ++k)
+    {
+      const double j = reset[HEMERION_EKF_COVARIANCE_RESET_OUT_J + r * n + k];
+      if (j == 0.0)
+        continue;
+      for (std::size_t c = 0; c < n; ++c)
+        resetS[r * n + c] += j * S[k * n + c];
+    }
+
   for (std::size_t i = 0; i < kStateDim; ++i)
     x_[i] = rout[i];
   for (std::size_t i = 0; i < n * n; ++i)
-    S_[i] = S[i];
+    S_[i] = resetS[i];
   out.applied = true;
   out.rejected = false;
   out.nis = static_cast<float>(nis);

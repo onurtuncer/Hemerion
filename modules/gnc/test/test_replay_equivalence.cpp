@@ -220,7 +220,7 @@ int main(int argc, char** argv)
   Golden g;
   // argv[1]: a golden file to replay instead of the committed one (the refusal test passes one with a wrong hash).
   const std::string goldenPath =
-      argc > 1 ? argv[1] : std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss-mag19_right-invariant.txt";
+      argc > 1 ? argv[1] : std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss-mag19_left-invariant_reset.txt";
   if (!load(goldenPath, g))
   {
     std::println(stderr, "FAIL: cannot read the golden vectors");
@@ -330,12 +330,12 @@ int main(int argc, char** argv)
     {
       const std::array<double, 9> Rr = { r.state[0], r.state[1], r.state[2], r.state[3], r.state[4],
                                          r.state[5], r.state[6], r.state[7], r.state[8] };
-      // delta-theta from the skew part of M = R_f R_ref^T (small angle, world frame as the RI error), row-major R
+      // delta-theta from the skew part of M = R_ref^T R_f (small angle, body axes as the LI error), row-major R
       std::array<std::array<double, 3>, 3> M{};
       for (std::size_t i = 0; i < 3; ++i)
         for (std::size_t j = 0; j < 3; ++j)
           for (std::size_t k = 0; k < 3; ++k)
-            M[i][j] += static_cast<double>(x[3 * i + k]) * Rr[3 * j + k];
+            M[i][j] += Rr[3 * k + i] * static_cast<double>(x[3 * k + j]);
       const std::array<double, 3> dth = { 0.5 * (M[2][1] - M[1][2]),
                                           0.5 * (M[0][2] - M[2][0]),
                                           0.5 * (M[1][0] - M[0][1]) };
@@ -346,8 +346,16 @@ int main(int argc, char** argv)
     {
       const SigmaBlock& m = kSigmaBlocks[b];
       for (std::size_t i = 0; i < m.k; ++i)
-        sig.worst[b] =
-            std::fmax(sig.worst[b], std::fabs(static_cast<double>(x[m.s + i]) - r.state[m.s + i]) / sd(m.e0 + i));
+      {
+        double d = static_cast<double>(x[m.s + i]) - r.state[m.s + i];
+        if (m.e0 == 3 || m.e0 == 6)
+        {  // velocity and position: the state is in LCI, the LI error and its sigma in body axes
+          d = 0.0;
+          for (std::size_t c = 0; c < 3; ++c)
+            d += r.state[3 * c + i] * (static_cast<double>(x[m.s + c]) - r.state[m.s + c]);
+        }
+        sig.worst[b] = std::fmax(sig.worst[b], std::fabs(d) / sd(m.e0 + i));
+      }
     }
     ++record;
   }

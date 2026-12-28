@@ -42,9 +42,9 @@ Where the pieces come from
    builds. Green: the two co-simulation hosts. Grey: logs and the comparison.
 
 ``hemerion_ekf.c`` is the generated code for configuration
-``nav-baro-gnss-mag19``: a right-invariant SE\ :sub:`2`\ (3) error with gyro,
+``nav-baro-gnss-mag19``: a left-invariant SE\ :sub:`2`\ (3) error with gyro,
 accelerometer, barometer and magnetometer biases (19 error states), hash
-``0x2a3fc7a1274420d5``. Until 2026-12-24 it was ``nav-baro-gnss16``, without the
+``0xe5a7dd8bcdee373e``. See :ref:`gnc_left_invariant`. Until 2026-12-24 it was ``nav-baro-gnss16``, without the
 magnetometer. ``SquareRootFilter`` carries the covariance as
 :math:`P = SS^{\mathsf T}`, in double precision. Its time update uses a QR factorisation
 and its measurement update uses Potter's method. ``gnc.replay_equivalence``
@@ -429,6 +429,66 @@ Double costs memory: a snapshot of the 16-state filter is 2.4 KB instead of 1.3 
 a double-precision FPU, and the generated code was double already. See
 :ref:`gnc_target_timing` for the time per step. ``gnc.replay_equivalence`` and
 ``gnc.conversions`` now have tolerances that a float32 filter fails.
+
+.. _gnc_left_invariant:
+
+Left-invariant error and covariance reset
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Until 2026-12-28 the filter carried the right-invariant error and applied no
+covariance reset. It now carries the left-invariant error, in body axes, and
+resets the covariance after every applied update: :math:`S \leftarrow J(\delta) S`,
+with :math:`J` the group Jacobian of the correction :math:`\delta`. Aetherion's
+ADR-0009 gives the reasons. In short:
+
+* An update moves the estimate. Without the reset the covariance still describes
+  the error about the old one, which matters when a correction is large.
+* With the reset, both conventions are the same filter in exact arithmetic.
+  They differ in rounding. The right-invariant covariance couples attitude to
+  position through :math:`[p]_\times`, so its rounding error grows with the
+  distance from the launch point. The left-invariant one does not contain
+  :math:`p`.
+* The left-invariant transition matrix is exact for any rotation within a step,
+  and its code is shorter.
+
+Nothing outside ``modules/gnc`` sees the change. ``initialCovarianceUpper`` and
+``physicalVariance`` convert between the filter's coordinates and physical
+sigmas, so the initial sigmas, the logged sigmas and every ANEES keep their
+meaning. The figures elsewhere on this page were made with the
+right-invariant filter, unless they say otherwise.
+
+``apps/gnc_timing`` under Renode 1.16.1, both builds run on 2026-12-28 with the
+19-state filter, budget 4, instructions:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 52 24 24
+
+   * - Step
+     - Right-invariant
+     - Left-invariant, reset
+   * - IMU only, mean
+     - 177 000
+     - 171 000
+   * - With a barometer conversion, mean
+     - 181 000
+     - 191 000
+   * - With a GNSS fix, on time, mean
+     - 588 000
+     - 616 000
+   * - Largest step, fix 100 ms late
+     - 975 000
+     - 1 006 000
+
+The prediction is 3 % cheaper, a step with updates about 5 % dearer, and the
+peak 3 % higher.
+
+**After a long GNSS outage** the reset has a limit. When the first fix moves the
+position by hundreds of metres, one linearisation of the update is not enough,
+and the reset passes the error on. In Aetherion's rocket study a 60 s outage
+left the filter overconfident (mean NEES 45 for 16 states; the filter used until
+now: 97). Relinearising the GNSS update once removes it there. This filter does
+not do that yet.
 
 .. _gnc_target_timing:
 

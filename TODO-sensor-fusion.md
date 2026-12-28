@@ -82,6 +82,21 @@ Not built:
 - [ ] Aetherion: golden vectors at 250 Hz. The delivered ones are one second
       of a synthetic trajectory at 100 Hz. They still test the arithmetic.
 
+## Decided (2026-12-28)
+
+- [x] **Left-invariant error with covariance reset**, following Aetherion's
+      ADR-0009. Generated C and golden vectors delivered from Aetherion
+      `831b9f0` (PR #194), hash `0xe5a7dd8bcdee373e`. The same generator
+      reproduces the right-invariant delivery of 2026-12-24 byte for byte, apart
+      from the commit line. `doc/explanation/gnc_navigation.rst`,
+      "Left-invariant error and covariance reset".
+- [x] Time and stack by instruction count again (`apps/gnc_timing`, Renode
+      1.16.1): IMU step 171 000 (was 177 000), largest step 1.006 million (was
+      0.975 million), stack 29 232 bytes (was 29 216).
+- [ ] Relinearise the GNSS update once after an outage. The reset needs it when a
+      fix moves the position by hundreds of metres (Aetherion ADR-0009).
+- [ ] Fly the step-10 Monte Carlo again with this filter.
+
 ## Decided (2026-11-05)
 
 - **Aetherion pinned at v0.18.2, `49e75b814534e6d58c9216a52df2fb7151dfd2f9`**
@@ -778,8 +793,7 @@ Starts when Aetherion delivers generated C and golden vectors (its step 8).
       magnetometer task.
 - [ ] Magnetometer, still open: on by default or not; `f16_flight_computer
       --nav-config` does not fuse it; drawn hard iron as a truth
-      column, for the bias ANEES; re-deliver the generated C from the merge
-      commit of Aetherion PR #183.
+      column, for the bias ANEES.
 - [ ] IMU scale and misalignment errors are not in the filter. In the 4 g turns
       0.2 % and 1 mrad raise the velocity error from 0.035 to 0.149 m/s rms.
 - [ ] Innovation gating and sensor health, through `modules/fault`.

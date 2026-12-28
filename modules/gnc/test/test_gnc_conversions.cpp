@@ -165,69 +165,19 @@ void testInitialState()
   for (std::size_t i = 15; i < kStateDim; ++i)
     near(x[i], 0.0, 0.0, "initial bias", i);
 
-  // P0 from Aetherion's default physical sigmas at that state: the nonzero entries of the upper triangle.
-  constexpr std::array<std::pair<std::size_t, double>, 43> nonzero = { {
-      { 0, 0.00030461741978670857 },
-      { 4, 0.00012503869943859366 },
-      { 5, -0.15185059712348628 },
-      { 7, -0.00016335575760461837 },
-      { 8, -0.03814509363134147 },
-      { 16, 0.00030461741978670857 },
-      { 18, -0.00012503869943859366 },
-      { 20, 0.037043641575312723 },
-      { 21, 0.00016335575760461837 },
-      { 23, 0.011261127185045801 },
-      { 31, 0.00030461741978670857 },
-      { 32, 0.15185059712348628 },
-      { 33, -0.037043641575312723 },
-      { 35, 0.03814509363134147 },
-      { 36, -0.011261127185045801 },
-      { 45, 76.696982456161621 },
-      { 46, -18.46611102141927 },
-      { 47, -0.015205593850442772 },
-      { 48, 19.015113526714199 },
-      { 49, -5.6136280339123994 },
-      { 50, -0.0046224431236291273 },
-      { 58, 5.5048212173730384 },
-      { 59, -0.062331304580641879 },
-      { 60, -4.6387142840536022 },
-      { 61, 1.3693659859552494 },
-      { 62, -0.015657715507425597 },
-      { 70, 81.201701022305016 },
-      { 71, 0.019865220243170039 },
-      { 72, 0.081432208811924076 },
-      { 73, 20.384613620505377 },
-      { 81, 104.77672896798281 },
-      { 82, -1.4101516294399385 },
-      { 83, 0.0060389519551546887 },
-      { 91, 100.41639007601776 },
-      { 92, 0.020455890780671556 },
-      { 100, 105.19294383994584 },
-      { 108, 3.9999999999999998e-06 },
-      { 115, 3.9999999999999998e-06 },
-      { 121, 3.9999999999999998e-06 },
-      { 126, 0.0025000000000000005 },
-      { 130, 0.0025000000000000005 },
-      { 133, 0.0025000000000000005 },
-      { 135, 400.0 },
-  } };
-  std::array<double, kCovarianceUpperDim> want{};
-  // Aetherion's entries are those of its 16-state configuration: the same rows here, each longer by the magnetometer
-  // bias.
-  for (const auto& [k, value] : nonzero)
-  {
-    std::size_t i = 0;
-    std::size_t j = k;
-    for (; j >= 16 - i; ++i)
-      j -= 16 - i;
-    want[(i * kErrorDim) - (i * (i - 1) / 2) + j] = value;
-  }
-  for (std::size_t i = 16; i < kErrorDim; ++i)
-    want[(i * kErrorDim) - (i * (i - 1) / 2)] = InitialSigma{}.magBias_ut * InitialSigma{}.magBias_ut;
+  // P0 in the left-invariant coordinates, phi, nu and rho in body axes: the default sigmas are the same on all three
+  // axes, so R^T sigma^2 R leaves them as they are, and nothing couples through v or p.
   const auto P0 = initialCovarianceUpper(x, InitialSigma{});
-  // The state is double, so the entries built from v and p carry no float32 rounding (1e-6 while it was).
-  for (std::size_t k = 0; k < kCovarianceUpperDim; ++k)
-    near(P0[k], want[k], 1e-9 * std::fmax(1e-3, std::fabs(want[k])), "P0 upper", k);
+  const std::array<double, 7> blockSigma = { InitialSigma{}.attitude_rad,   InitialSigma{}.velocity_m_s,
+                                             InitialSigma{}.position_m,     InitialSigma{}.gyroBias_rad_s,
+                                             InitialSigma{}.accelBias_m_s2, InitialSigma{}.baroBias_m,
+                                             InitialSigma{}.magBias_ut };
+  for (std::size_t i = 0, k = 0; i < kErrorDim; ++i)
+    for (std::size_t j = i; j < kErrorDim; ++j, ++k)
+    {
+      const double s = i < 16 ? blockSigma[i / 3] : blockSigma[6];
+      near(P0[k], i == j ? s * s : 0.0, 1e-12 * std::fmax(1.0, s * s), "P0 upper", k);
+    }
 
   // And back: the physical variances are the sigmas P0 was built from.
   const InitialSigma sigma;
@@ -238,6 +188,23 @@ void testInitialState()
   {
     const double s = i < 16 ? blocks[i / 3] : sigma.magBias_ut;
     close(physical[i], s * s, 1e-9, "physical variance", i);
+  }
+
+  // Different variances on the body axes tell R from R^T: var_L[r] = sum_c R(r, c)^2 var_B[c], for each block.
+  std::array<double, kCovarianceUpperDim> body{};
+  for (std::size_t i = 0, k = 0; i < kErrorDim; k += kErrorDim - i, ++i)
+    body[k] = static_cast<double>(i + 1);
+  const auto turned = physicalVariance(x, body.data());
+  for (std::size_t i = 0; i < kErrorDim; ++i)
+  {
+    double want = static_cast<double>(i + 1);
+    if (i < 9)
+    {
+      want = 0.0;
+      for (std::size_t c = 0; c < 3; ++c)
+        want += R[3 * (i % 3) + c] * R[3 * (i % 3) + c] * static_cast<double>(3 * (i / 3) + c + 1);
+    }
+    close(turned[i], want, 1e-6, "variance turned to LCI", i);
   }
 }
 
