@@ -5,9 +5,9 @@
  *
  * AETHERION-GENERATED-ESTIMATOR-CODE
  * Generated file. Do not edit; change the generator and regenerate.
- * Generator: Aetherion generate_ekf_c, commit 831b9f07b75d2b92fc9653a742667ff3b3fabbdc
+ * Generator: Aetherion generate_ekf_c, commit 16e4339f793f6647a2e19807dc1a9aaf48a9a548
  * CppADCodeGen: 2.5.0
- * Configuration: nav-baro-gnss-mag19, left-invariant, with covariance reset, hash 0xe5a7dd8bcdee373e
+ * Configuration: nav-baro-gnss-mag19, left-invariant, with covariance reset, GNSS updates relinearised, hash 0x1e66518a95f456f1
  * Not to be committed to, installed from or released with the Aetherion
  * repository.
  */
@@ -22,6 +22,7 @@
  *   covariance=square-root
  *   transition=closed-form
  *   reset=full
+ *   gnss_update=relinearised
  *   frame=LCI
  *   block=nav_core,9,rad[3],m/s[3],m[3],LCI,strapdown
  *   block=gyro_bias,3,rad/s[3],body,random_walk
@@ -34,11 +35,12 @@
  *   meas=magnetometer,3,nav_core+mag_bias
  */
 #define HEMERION_EKF_CONFIG_NAME "nav-baro-gnss-mag19"
-#define HEMERION_EKF_CONFIG_HASH 0xe5a7dd8bcdee373eULL
-#define HEMERION_EKF_CONFIG_HASH_STRING "0xe5a7dd8bcdee373e"
+#define HEMERION_EKF_CONFIG_HASH 0x1e66518a95f456f1ULL
+#define HEMERION_EKF_CONFIG_HASH_STRING "0x1e66518a95f456f1"
 #define HEMERION_EKF_ERROR_CONVENTION "left-invariant"
 #define HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT 0
 #define HEMERION_EKF_COVARIANCE_RESET 1
+#define HEMERION_EKF_GNSS_UPDATE_RELINEARISED 1
 #define HEMERION_EKF_ERROR_DIM 19
 #define HEMERION_EKF_NOISE_DIM 16
 

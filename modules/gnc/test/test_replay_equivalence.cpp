@@ -219,8 +219,9 @@ int main(int argc, char** argv)
 
   Golden g;
   // argv[1]: a golden file to replay instead of the committed one (the refusal test passes one with a wrong hash).
-  const std::string goldenPath =
-      argc > 1 ? argv[1] : std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss-mag19_left-invariant_reset.txt";
+  const std::string goldenPath = argc > 1 ? argv[1] :
+                                            std::string(HEMERION_GNC_GOLDEN_DIR) + "/nav-baro-gnss-mag19_left-"
+                                                                                   "invariant_reset_relinearised.txt";
   if (!load(goldenPath, g))
   {
     std::println(stderr, "FAIL: cannot read the golden vectors");
@@ -291,6 +292,14 @@ int main(int argc, char** argv)
         y[i] = static_cast<float>(r.input[i]);
       for (std::size_t i = 0; i < c.size(); ++i)
         c[i] = static_cast<float>(r.input[3 + i]);
+      // A fix the gate stops: the NIS is the one of the first linearisation, and nothing changes.
+      SquareRootFilter gated = ekf;
+      const auto gate = static_cast<float>(0.5 * r.nis);
+      const UpdateResult g = r.kind == "gnss_position" ? gated.updateGnssPosition(y.data(), c.data(), gate) :
+                                                         gated.updateGnssVelocity(y.data(), c.data(), gate);
+      rep.check(g.gated && !g.applied && !g.rejected, "gnss gated");
+      rep.check(std::fabs(static_cast<double>(g.nis) - r.nis) <= 1e-2 * r.nis, "gated nis");
+      rep.check(gated.state() == ekf.state() && gated.factor() == ekf.factor(), "a gated fix changes nothing");
       u = r.kind == "gnss_position" ? ekf.updateGnssPosition(y.data(), c.data()) :
                                       ekf.updateGnssVelocity(y.data(), c.data());
     }

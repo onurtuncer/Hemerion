@@ -18,6 +18,8 @@
 ///             S+ = S (I - gamma f f^T), f = S^T h, gamma = 1 / (|f|^2 + 1 + sqrt(|f|^2 + 1)).
 ///             Rows are chained in error-state space (innovation z_j - h_j delta), one retraction at the end, so the
 ///             result equals the batch update the reference filter makes.
+///   GNSS      position and velocity are linearised a second time, at the estimate the first pass gives, before the
+///             update is applied (Aetherion ADR-0010). The gate and the reported NIS use the first pass.
 ///   reset     S <- J(delta) S, with J the group Jacobian of the correction: the covariance then describes the error
 ///             about the corrected estimate.
 ///
@@ -117,7 +119,23 @@ public:
   [[nodiscard]] const etl::array<double, kErrorDim * kErrorDim>& factor() const { return S_; }
 
 private:
-  UpdateResult update(SensorId sensor, const double* z, const double* H, const double* R, std::size_t m, float gateNis);
+  /// A generated GNSS measurement function: innovation, Jacobian and covariance at a state.
+  using GnssFunction = void (*)(const double*, double*);
+
+  /// predictedNis: the NIS to gate on and report instead of the one of z and H, for a relinearised update.
+  UpdateResult update(SensorId sensor,
+                      const double* z,
+                      const double* H,
+                      const double* R,
+                      std::size_t m,
+                      float gateNis,
+                      const double* predictedNis = nullptr);
+
+  UpdateResult updateGnss(SensorId sensor, GnssFunction linearise, const float* y, const float* measCov, float gateNis);
+  /// The correction and the NIS of one linearisation of a 3-axis measurement. Changes nothing.
+  bool firstCorrection(const double* z, const double* H, const double* R, double* delta, double& nis) const;
+  /// z, H and R (in o) for the update about x_, linearised at x_ corrected by delta. False if not finite.
+  bool relinearise(GnssFunction linearise, double* in, const double* delta, double* o) const;
 
   State x_{};
   etl::array<double, kErrorDim * kErrorDim> S_{};

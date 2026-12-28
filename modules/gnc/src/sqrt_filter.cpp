@@ -27,6 +27,18 @@ static_assert(HEMERION_EKF_FRAME_DIM == hemerion::gnc::kFrameDim,
 static_assert(HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT == 0,
               "lci_frame.cpp maps physical sigmas to the left-invariant error");
 static_assert(HEMERION_EKF_COVARIANCE_RESET == 1, "update() applies the covariance reset");
+static_assert(HEMERION_EKF_GNSS_UPDATE_RELINEARISED == 1, "updateGnss() linearises a GNSS update twice");
+// updateGnss() serves both GNSS functions through one layout.
+static_assert(HEMERION_EKF_GNSS_POSITION_N_IN == HEMERION_EKF_GNSS_VELOCITY_N_IN, "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_N_OUT == HEMERION_EKF_GNSS_VELOCITY_N_OUT, "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_IN_STATE == HEMERION_EKF_GNSS_VELOCITY_IN_STATE,
+              "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_IN_Y == HEMERION_EKF_GNSS_VELOCITY_IN_Y, "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_IN_MEAS_COV == HEMERION_EKF_GNSS_VELOCITY_IN_MEAS_COV,
+              "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_OUT_Z == HEMERION_EKF_GNSS_VELOCITY_OUT_Z, "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_OUT_H == HEMERION_EKF_GNSS_VELOCITY_OUT_H, "the two GNSS functions differ");
+static_assert(HEMERION_EKF_GNSS_POSITION_OUT_R == HEMERION_EKF_GNSS_VELOCITY_OUT_R, "the two GNSS functions differ");
 
 namespace hemerion::gnc
 {
@@ -268,7 +280,8 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
                                       const double* H,
                                       const double* R,
                                       std::size_t m,
-                                      float gateNis)
+                                      float gateNis,
+                                      const double* predictedNis)
 {
   UpdateResult out;
   out.rejected = true;
@@ -341,6 +354,9 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
     }
   }
 
+  if (predictedNis != nullptr)
+    nis = *predictedNis;
+
   // The gate. `nis` is the whole-measurement z^T S^-1 z, finished before anything is committed (S and delta are local
   // copies), so a gated measurement leaves x_ and S_ as they were. A non-finite nis is not a gate case: it falls
   // through to the refusal below.
@@ -393,8 +409,112 @@ UpdateResult SquareRootFilter::update(SensorId sensor,
   return out;
 }
 
-UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* measCov, float gateNis)
+bool SquareRootFilter::firstCorrection(const double* z,
+                                       const double* H,
+                                       const double* R,
+                                       double* delta,
+                                       double& nis) const
 {
+  // HS = H S and V = HS HS^T + R = L L^T; delta = S HS^T V^-1 z.
+  etl::array<double, 3 * n> HS{};
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t k = 0; k < n; ++k)
+    {
+      const double h = H[i * n + k];
+      if (h == 0.0)
+        continue;
+      for (std::size_t c = 0; c < n; ++c)
+        HS[i * n + c] += h * S_[k * n + c];
+    }
+  etl::array<double, 9> V{};
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+    {
+      double s = R[i * 3 + j];
+      for (std::size_t c = 0; c < n; ++c)
+        s += HS[i * n + c] * HS[j * n + c];
+      V[i * 3 + j] = s;
+    }
+  etl::array<double, 9> L{};
+  if (!choleskyLower(V.data(), 3, L.data()))
+    return false;
+  etl::array<double, 3> w{};
+  nis = 0.0;
+  for (std::size_t i = 0; i < 3; ++i)
+  {
+    double s = z[i];
+    for (std::size_t k = 0; k < i; ++k)
+      s -= L[i * 3 + k] * w[k];
+    w[i] = s / L[i * 3 + i];
+    nis += w[i] * w[i];
+  }
+  for (std::size_t r = 3; r > 0; --r)
+  {
+    const std::size_t i = r - 1;
+    double s = w[i];
+    for (std::size_t k = r; k < 3; ++k)
+      s -= L[k * 3 + i] * w[k];
+    w[i] = s / L[i * 3 + i];
+  }
+  etl::array<double, n> g{};
+  for (std::size_t c = 0; c < n; ++c)
+    for (std::size_t i = 0; i < 3; ++i)
+      g[c] += HS[i * n + c] * w[i];
+  for (std::size_t i = 0; i < n; ++i)
+  {
+    double s = 0.0;
+    for (std::size_t c = 0; c < n; ++c)
+      s += S_[i * n + c] * g[c];
+    delta[i] = s;
+  }
+  return std::isfinite(nis) && allFinite(delta, n);
+}
+
+bool SquareRootFilter::relinearise(GnssFunction linearise, double* in, const double* delta, double* o) const
+{
+  constexpr std::size_t oz = HEMERION_EKF_GNSS_POSITION_OUT_Z;
+  constexpr std::size_t oh = HEMERION_EKF_GNSS_POSITION_OUT_H;
+
+  // The measurement at the estimate the first correction gives.
+  etl::array<double, HEMERION_EKF_RETRACT_N_IN> rin{};
+  for (std::size_t i = 0; i < kStateDim; ++i)
+    rin[HEMERION_EKF_RETRACT_IN_STATE + i] = x_[i];
+  for (std::size_t i = 0; i < n; ++i)
+    rin[HEMERION_EKF_RETRACT_IN_DELTA + i] = delta[i];
+  hemerion_ekf_retract(rin.data(), in + HEMERION_EKF_GNSS_POSITION_IN_STATE);
+  linearise(in, o);
+
+  // As an update about x_: H <- H J, z <- z + H delta, J being the reset Jacobian at delta.
+  etl::array<double, HEMERION_EKF_COVARIANCE_RESET_N_OUT> J{};
+  hemerion_ekf_covariance_reset(delta, J.data());
+  for (std::size_t r = 0; r < 3; ++r)
+  {
+    etl::array<double, n> h{};
+    for (std::size_t k = 0; k < n; ++k)
+    {
+      const double a = o[oh + r * n + k];
+      if (a == 0.0)
+        continue;
+      for (std::size_t c = 0; c < n; ++c)
+        h[c] += a * J[HEMERION_EKF_COVARIANCE_RESET_OUT_J + k * n + c];
+    }
+    for (std::size_t c = 0; c < n; ++c)
+    {
+      o[oh + r * n + c] = h[c];
+      o[oz + r] += h[c] * delta[c];
+    }
+  }
+  return allFinite(o, HEMERION_EKF_GNSS_POSITION_N_OUT);
+}
+
+UpdateResult SquareRootFilter::updateGnss(SensorId sensor,
+                                          GnssFunction linearise,
+                                          const float* y,
+                                          const float* measCov,
+                                          float gateNis)
+{
+  UpdateResult refused;
+  refused.rejected = true;
   etl::array<double, HEMERION_EKF_GNSS_POSITION_N_IN> in{};
   for (std::size_t i = 0; i < kStateDim; ++i)
     in[HEMERION_EKF_GNSS_POSITION_IN_STATE + i] = x_[i];
@@ -403,32 +523,38 @@ UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* m
   for (std::size_t i = 0; i < 9; ++i)
     in[HEMERION_EKF_GNSS_POSITION_IN_MEAS_COV + i] = static_cast<double>(measCov[i]);
   etl::array<double, HEMERION_EKF_GNSS_POSITION_N_OUT> o{};
-  hemerion_ekf_gnss_position(in.data(), o.data());
-  return update(SensorId::kGnssPosition,
+  linearise(in.data(), o.data());
+  if (!allFinite(o.data(), HEMERION_EKF_GNSS_POSITION_N_OUT))
+    return refused;
+
+  etl::array<double, n> delta{};
+  double nis = 0.0;
+  if (!firstCorrection(o.data() + HEMERION_EKF_GNSS_POSITION_OUT_Z,
+                       o.data() + HEMERION_EKF_GNSS_POSITION_OUT_H,
+                       o.data() + HEMERION_EKF_GNSS_POSITION_OUT_R,
+                       delta.data(),
+                       nis))
+    return refused;
+  // A measurement the gate will stop needs no second pass; update() stops and counts it.
+  if (!(nis > gateNis) && !relinearise(linearise, in.data(), delta.data(), o.data()))
+    return refused;
+  return update(sensor,
                 o.data() + HEMERION_EKF_GNSS_POSITION_OUT_Z,
                 o.data() + HEMERION_EKF_GNSS_POSITION_OUT_H,
                 o.data() + HEMERION_EKF_GNSS_POSITION_OUT_R,
                 3,
-                gateNis);
+                gateNis,
+                &nis);
+}
+
+UpdateResult SquareRootFilter::updateGnssPosition(const float* y, const float* measCov, float gateNis)
+{
+  return updateGnss(SensorId::kGnssPosition, &hemerion_ekf_gnss_position, y, measCov, gateNis);
 }
 
 UpdateResult SquareRootFilter::updateGnssVelocity(const float* y, const float* measCov, float gateNis)
 {
-  etl::array<double, HEMERION_EKF_GNSS_VELOCITY_N_IN> in{};
-  for (std::size_t i = 0; i < kStateDim; ++i)
-    in[HEMERION_EKF_GNSS_VELOCITY_IN_STATE + i] = x_[i];
-  for (std::size_t i = 0; i < 3; ++i)
-    in[HEMERION_EKF_GNSS_VELOCITY_IN_Y + i] = static_cast<double>(y[i]);
-  for (std::size_t i = 0; i < 9; ++i)
-    in[HEMERION_EKF_GNSS_VELOCITY_IN_MEAS_COV + i] = static_cast<double>(measCov[i]);
-  etl::array<double, HEMERION_EKF_GNSS_VELOCITY_N_OUT> o{};
-  hemerion_ekf_gnss_velocity(in.data(), o.data());
-  return update(SensorId::kGnssVelocity,
-                o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_Z,
-                o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_H,
-                o.data() + HEMERION_EKF_GNSS_VELOCITY_OUT_R,
-                3,
-                gateNis);
+  return updateGnss(SensorId::kGnssVelocity, &hemerion_ekf_gnss_velocity, y, measCov, gateNis);
 }
 
 UpdateResult SquareRootFilter::updateBarometer(float y_m, float sigma_m, float gateNis)

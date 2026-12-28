@@ -44,7 +44,7 @@ Where the pieces come from
 ``hemerion_ekf.c`` is the generated code for configuration
 ``nav-baro-gnss-mag19``: a left-invariant SE\ :sub:`2`\ (3) error with gyro,
 accelerometer, barometer and magnetometer biases (19 error states), hash
-``0xe5a7dd8bcdee373e``. See :ref:`gnc_left_invariant`. Until 2026-12-24 it was ``nav-baro-gnss16``, without the
+``0x1e66518a95f456f1``. See :ref:`gnc_left_invariant`. Until 2026-12-24 it was ``nav-baro-gnss16``, without the
 magnetometer. ``SquareRootFilter`` carries the covariance as
 :math:`P = SS^{\mathsf T}`, in double precision. Its time update uses a QR factorisation
 and its measurement update uses Potter's method. ``gnc.replay_equivalence``
@@ -462,33 +462,41 @@ right-invariant filter, unless they say otherwise.
 
 .. list-table::
    :header-rows: 1
-   :widths: 52 24 24
+   :widths: 40 20 20 20
 
    * - Step
      - Right-invariant
      - Left-invariant, reset
+     - The same, GNSS relinearised
    * - IMU only, mean
      - 177 000
+     - 171 000
      - 171 000
    * - With a barometer conversion, mean
      - 181 000
      - 191 000
+     - 191 000
    * - With a GNSS fix, on time, mean
      - 588 000
      - 616 000
+     - 639 000
    * - Largest step, fix 100 ms late
      - 975 000
      - 1 006 000
+     - 1 028 000
 
 The prediction is 3 % cheaper, a step with updates about 5 % dearer, and the
-peak 3 % higher.
+peak 3 % higher. The second GNSS pass adds 23 000 instructions to a step with a
+fix, 2 % at the peak. The stack is the same, 29 232 bytes.
 
-**After a long GNSS outage** the reset has a limit. When the first fix moves the
-position by hundreds of metres, one linearisation of the update is not enough,
-and the reset passes the error on. In Aetherion's rocket study a 60 s outage
-left the filter overconfident (mean NEES 45 for 16 states; the filter used until
-now: 97). Relinearising the GNSS update once removes it there. This filter does
-not do that yet.
+**A GNSS update is linearised twice**, at the estimate and again at the estimate
+the first pass gives; the update is then applied from the original estimate and
+covariance. The reset needs it. When a fix moves the position by hundreds of
+metres, as the first one after an outage does, one linearisation is not enough,
+and the reset passes the error on. In Aetherion's rocket study a 60 s outage left
+the filter overconfident with one pass (mean NEES 45 for 16 states) and
+consistent with two (18.7); Aetherion's ADR-0010 has the study. The gate and the
+logged NIS use the first pass, so a fix the gate stops costs no second one.
 
 .. _gnc_target_timing:
 

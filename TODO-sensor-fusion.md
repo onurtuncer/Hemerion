@@ -93,8 +93,11 @@ Not built:
 - [x] Time and stack by instruction count again (`apps/gnc_timing`, Renode
       1.16.1): IMU step 171 000 (was 177 000), largest step 1.006 million (was
       0.975 million), stack 29 232 bytes (was 29 216).
-- [ ] Relinearise the GNSS update once after an outage. The reset needs it when a
-      fix moves the position by hundreds of metres (Aetherion ADR-0009).
+- [x] **Relinearised GNSS update** (Aetherion ADR-0010): GNSS position and
+      velocity are linearised twice, always. Generated C and golden vectors from
+      Aetherion `16e4339` (PR #199), hash `0x1e66518a95f456f1`. A step with a fix
+      takes 639 000 instructions (was 616 000), the largest 1.038 million (was
+      1.015 million), and the stack is unchanged.
 - [ ] Fly the step-10 Monte Carlo again with this filter.
 
 ## Decided (2026-11-05)
