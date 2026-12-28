@@ -421,8 +421,9 @@ What the numbers show:
   modelling. In double they are gone at 100 Hz too.
 * The two rates now perform the same. In double, 250 Hz costs accuracy
   nothing and gains none on this nearly straight flight.
-* Tilt at 250 Hz is conservative: its ANEES lies below the band. The cause has
-  not been studied.
+* Tilt at 250 Hz is conservative: its ANEES lies below the band. The likely
+  cause is the prior of the accelerometer bias; see
+  :ref:`gnc_left_invariant_flown`.
 * The barometer NIS is still 0.11 against 1.
 
 Double costs memory: a snapshot of the 16-state filter is 2.4 KB instead of 1.3 KB. The STM32H743 has
@@ -497,6 +498,77 @@ and the reset passes the error on. In Aetherion's rocket study a 60 s outage lef
 the filter overconfident with one pass (mean NEES 45 for 16 states) and
 consistent with two (18.7); Aetherion's ADR-0010 has the study. The gate and the
 logged NIS use the first pass, so a fix the gate stops costs no second one.
+
+.. _gnc_left_invariant_flown:
+
+Flown against the right-invariant filter
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The step-10 batch was flown on 2026-12-28 with the filter of ``695a7a5``
+(right-invariant, no reset) and with this one, on the same ten seeds per case,
+at 250 Hz and with W20 8 m/s, without the magnetometer. The builds differed only
+in ``modules/gnc``. Means over the seeds, from 10 s on, old / new:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 18 18 18 18
+
+   * - Figure
+     - 11
+     - 13.3
+     - 13.4
+     - 12, no GNSS
+   * - Position rms [m]
+     - 0.200 / 0.200
+     - 0.200 / 0.200
+     - 0.200 / 0.200
+     - 9 060 / 1 700
+   * - Tilt rms [deg]
+     - 0.200 / 0.178
+     - 0.167 / 0.166
+     - 0.196 / 0.196
+     - 10.0 / 2.0
+   * - Yaw rms [deg]
+     - 1.73 / 1.72
+     - 0.425 / 0.421
+     - 0.437 / 0.434
+     - 23.5 / 7.3
+   * - Tilt ANEES (2)
+     - 0.81 / 0.54
+     - 1.55 / 1.51
+     - 2.29 / 2.31
+     - 530 000 / 21
+   * - Yaw ANEES (1)
+     - 0.96 / 0.94
+     - 0.47 / 0.45
+     - 0.67 / 0.65
+     - 57 / 0.58
+   * - Criteria failed
+     - 2 / 2
+     - 1 / 1
+     - 0 / 0
+     - 6 / 3
+
+* **With GNSS the two filters fly alike.** The corrections are small there, so
+  neither the reset nor the second pass has much to do. The clear difference is
+  the tilt error on case 11, 11 % lower and lower on all ten seeds.
+* **Without GNSS the new filter is far better, and still not consistent.** Case
+  12 uses no GNSS update, so this comes from the left-invariant error and the
+  reset. The means of the old filter are dominated by a few seeds; the new one
+  has the lower tilt error on nine of ten.
+* **Tilt on case 11 is more conservative than before**, now below the band all of
+  the time. The initial sigma of the accelerometer bias is 0.05 m/s², and the
+  model draws the bias with 0.02. On trimmed flight the bias cannot be told from
+  tilt, so the prior stays. In Aetherion's replay of 20 such flights, the sensor
+  models' own priors (0.02 m/s², 1 mrad/s, barometer 0.34 m) bring the attitude
+  ANEES of case 11 from 0.57 to 1.01 of its expected value. This filter's
+  defaults are unchanged so far.
+* Cases 11, 12 and 13.3 fail criteria with both filters: 11 on position and tilt
+  below the band, 13.3 on yaw below the band.
+
+Ten seeds are fewer than the campaign's 50. The comparison is paired, so it
+shows differences between the filters better than it places either against the
+band.
 
 .. _gnc_target_timing:
 
