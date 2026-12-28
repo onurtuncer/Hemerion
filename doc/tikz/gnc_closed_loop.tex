@@ -31,7 +31,7 @@
 \begin{tikzpicture}[node distance=7mm and 9mm]
 
   % ---- Aetherion (estimator owner) -------------------------------------------
-  \node[gen, text width=36mm] (ref) {Reference filter\\{\scriptsize double, right-invariant SE$_2$(3)}};
+  \node[gen, text width=36mm] (ref) {Reference filter\\{\scriptsize double, left-invariant SE$_2$(3)}};
   \node[gen, text width=36mm, below=of ref] (cg) {Code generator\\{\scriptsize CppADCodeGen, host only}};
   \node[gen, text width=36mm, below=of cg] (gold) {Golden vectors\\{\scriptsize + configuration hash}};
   \draw[flow] (ref) -- (cg);

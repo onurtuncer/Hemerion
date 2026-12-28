@@ -44,9 +44,6 @@ etl::array<float, 3> toFloat(const Vec3& v)
 {
   return { static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2]) };
 }
-
-/// [v]x, row-major.
-Mat3 skew(const Vec3& v) { return { 0.0, -v[2], v[1], v[2], 0.0, -v[0], -v[1], v[0], 0.0 }; }
 }  // namespace
 
 LciFrame LciFrame::fromGeodetic(const GeodeticPosition& origin, double era0_rad)
@@ -224,24 +221,14 @@ etl::array<double, kCovarianceUpperDim> initialCovarianceUpper(const SquareRootF
   for (std::size_t i = 0; i < 3; ++i)
     variance[HEMERION_EKF_BLOCK_MAG_BIAS_OFFSET + i] = sigma.magBias_ut * sigma.magBias_ut;
 
-  // J = I with J[nu, phi] = [v]x and J[rho, phi] = [p]x; P = J diag(variance) J^T.
-  const Vec3 v{ x[HEMERION_EKF_STATE_VELOCITY + 0],
-                x[HEMERION_EKF_STATE_VELOCITY + 1],
-                x[HEMERION_EKF_STATE_VELOCITY + 2] };
-  const Vec3 p{ x[HEMERION_EKF_STATE_POSITION + 0],
-                x[HEMERION_EKF_STATE_POSITION + 1],
-                x[HEMERION_EKF_STATE_POSITION + 2] };
+  // P = J diag(variance) J^T with J = R^T on each of phi, nu, rho, and I on the biases.
   etl::array<double, n * n> J{};
   for (std::size_t i = 0; i < n; ++i)
     J[i * n + i] = 1.0;
-  const Mat3 sv = skew(v);
-  const Mat3 sp = skew(p);
-  for (std::size_t r = 0; r < 3; ++r)
-    for (std::size_t c = 0; c < 3; ++c)
-    {
-      J[(iNu + r) * n + iPhi + c] = at(sv, r, c);
-      J[(iRho + r) * n + iPhi + c] = at(sp, r, c);
-    }
+  for (const std::size_t block : { iPhi, iNu, iRho })
+    for (std::size_t r = 0; r < 3; ++r)
+      for (std::size_t c = 0; c < 3; ++c)
+        J[(block + r) * n + block + c] = x[HEMERION_EKF_STATE_ATTITUDE + 3 * c + r];
 
   etl::array<double, kCovarianceUpperDim> out{};
   std::size_t k = 0;
@@ -272,24 +259,14 @@ etl::array<double, kErrorDim> physicalVariance(const SquareRootFilter::State& x,
       P[j * n + i] = PUpper[k];
     }
 
-  // J^-1 = I with J^-1[nu, phi] = -[v]x and J^-1[rho, phi] = -[p]x: dv = nu - [v]x phi, dp = rho - [p]x phi.
-  const Vec3 v{ x[HEMERION_EKF_STATE_VELOCITY + 0],
-                x[HEMERION_EKF_STATE_VELOCITY + 1],
-                x[HEMERION_EKF_STATE_VELOCITY + 2] };
-  const Vec3 p{ x[HEMERION_EKF_STATE_POSITION + 0],
-                x[HEMERION_EKF_STATE_POSITION + 1],
-                x[HEMERION_EKF_STATE_POSITION + 2] };
+  // J^-1 = R on each of phi, nu, rho, and I on the biases: the errors turned from body axes to LCI.
   etl::array<double, n * n> K{};
   for (std::size_t i = 0; i < n; ++i)
     K[i * n + i] = 1.0;
-  const Mat3 sv = skew(v);
-  const Mat3 sp = skew(p);
-  for (std::size_t r = 0; r < 3; ++r)
-    for (std::size_t c = 0; c < 3; ++c)
-    {
-      K[(iNu + r) * n + iPhi + c] = -at(sv, r, c);
-      K[(iRho + r) * n + iPhi + c] = -at(sp, r, c);
-    }
+  for (const std::size_t block : { iPhi, iNu, iRho })
+    for (std::size_t r = 0; r < 3; ++r)
+      for (std::size_t c = 0; c < 3; ++c)
+        K[(block + r) * n + block + c] = x[HEMERION_EKF_STATE_ATTITUDE + 3 * r + c];
 
   etl::array<double, n> out{};
   for (std::size_t i = 0; i < n; ++i)

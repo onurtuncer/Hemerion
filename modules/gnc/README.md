@@ -1,8 +1,8 @@
 # modules/gnc/
 
 > **Status: skeleton and replay equivalence (step 9, first pass).** `hemerion_gnc` builds natively: generated C
-> (`src/hemerion_ekf.{c,h}`, right-invariant `nav-baro-gnss-mag19`, hash `0x2a3fc7a1274420d5`, delivered 2026-12-24 from
-> the branch of Aetherion PR #183, with CppADCodeGen 2.5.0; to be delivered again from its merge commit) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
+> (`src/hemerion_ekf.{c,h}`, left-invariant `nav-baro-gnss-mag19` with covariance reset, hash `0xe5a7dd8bcdee373e`,
+> delivered 2026-12-28 from Aetherion `831b9f0`, PR #194, with CppADCodeGen 2.5.0) plus the hand-written square-root skeleton (`src/sqrt_filter.cpp`). The native
 > test `gnc.replay_equivalence` replays Aetherion's golden vectors and `gnc.replay_refuses_wrong_hash` checks the hash
 > gate. **Step 10, first part:** the measurement preprocessing (`geodesy.h`, `lci_frame.h`, checked against Aetherion's
 > values by `gnc.conversions`) and `NavigationFilter` (`navigation_filter.h`), which feeds the filter in real time and
@@ -43,14 +43,16 @@ is skipped, not modelled as a zero. Aetherion's `kNavBaroGnssMag19`:
   unchanged. GNSS and barometer models handle the time-dependent ECEF↔LCI rotation.
 * **Updates** GNSS position, GNSS velocity, barometer, magnetometer. A build without a magnetometer skips
   that update; the first 16 states then behave as in `nav-baro-gnss16`, the configuration until 2026-12-24.
-* **Error convention**: right-invariant is the default and the one delivered; the convention stays a template parameter
-  on Aetherion's side and is part of the configuration hash, so it cannot be mismatched silently. (Aetherion,
-  2026-12-03: RI is better on a rocket ascent and under large heading error, LI in long non-accelerating flight far from
-  the origin.)
+* **Error convention**: left-invariant with covariance reset since 2026-12-28 (Aetherion ADR-0009), right-invariant
+  without reset before. Both are part of the configuration hash, so they cannot be mismatched silently. With the reset
+  the two conventions are the same filter in exact arithmetic; the left-invariant one keeps its accuracy far from the
+  origin and has the shorter transition code.
+* **Covariance reset**: after every applied update the factor is multiplied by the group Jacobian of the correction,
+  `S <- J(delta) S`, so that it describes the error about the corrected estimate.
 * **Covariance form**: square root, `P = S S^T` (decided 2026-12-03; part of the hash as
   `covariance=square-root`). Time update by QR of `[Phi S, Lq]^T`, measurement update by Potter's square-root update on
   whitened scalar rows, chained in error-state space with one retraction at the end. A Joseph-form float32 covariance
-  loses positive definiteness for the right-invariant error.
+  lost positive definiteness for the right-invariant error.
 * **Precision**: state, factor and all products in double (decided 2026-12-24, before that float32). Float32 rounding
   made the filter overconfident in position and yaw, more so at 250 Hz: see `doc/explanation/gnc_navigation.rst`,
   "250 Hz and float32". The H743's FPU does double in hardware; an F4 build would do it in software.
@@ -110,7 +112,7 @@ sample, covariance prediction possibly batched, sequential scalar updates. It wi
   step; the estimate is the same once it has caught up.
 * **Preprocessing** into the launch-centred inertial frame is double precision and heap-free: geodetic to ECEF, the
   Earth rotation since t0, `w_e x r` for velocity, the NED covariance rotated into LCI, US1976 pressure altitude.
-  `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the right-invariant error coordinates.
+  `initialCovarianceUpper` and `physicalVariance` map between physical sigmas and the left-invariant (body-axis) error coordinates.
 
 One snapshot is a whole `SquareRootFilter` (about 2.4 KB); the host flight computer keeps 640 (2.55 s at 250 Hz). The
 target's window and its cost are step 11's to measure.

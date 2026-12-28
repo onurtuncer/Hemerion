@@ -5,9 +5,9 @@
  *
  * AETHERION-GENERATED-ESTIMATOR-CODE
  * Generated file. Do not edit; change the generator and regenerate.
- * Generator: Aetherion generate_ekf_c, commit 3fab94f90a646da53a47a82b81ecbe3c9d3241d5
+ * Generator: Aetherion generate_ekf_c, commit 831b9f07b75d2b92fc9653a742667ff3b3fabbdc
  * CppADCodeGen: 2.5.0
- * Configuration: nav-baro-gnss-mag19, right-invariant, hash 0x2a3fc7a1274420d5
+ * Configuration: nav-baro-gnss-mag19, left-invariant, with covariance reset, hash 0xe5a7dd8bcdee373e
  * Not to be committed to, installed from or released with the Aetherion
  * repository.
  */
@@ -18,8 +18,10 @@
 /* Configuration descriptor (the hash input):
  *   aetherion.estimation/1
  *   group=SE2(3)
- *   error=right-invariant
+ *   error=left-invariant
  *   covariance=square-root
+ *   transition=closed-form
+ *   reset=full
  *   frame=LCI
  *   block=nav_core,9,rad[3],m/s[3],m[3],LCI,strapdown
  *   block=gyro_bias,3,rad/s[3],body,random_walk
@@ -32,10 +34,11 @@
  *   meas=magnetometer,3,nav_core+mag_bias
  */
 #define HEMERION_EKF_CONFIG_NAME "nav-baro-gnss-mag19"
-#define HEMERION_EKF_CONFIG_HASH 0x2a3fc7a1274420d5ULL
-#define HEMERION_EKF_CONFIG_HASH_STRING "0x2a3fc7a1274420d5"
-#define HEMERION_EKF_ERROR_CONVENTION "right-invariant"
-#define HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT 1
+#define HEMERION_EKF_CONFIG_HASH 0xe5a7dd8bcdee373eULL
+#define HEMERION_EKF_CONFIG_HASH_STRING "0xe5a7dd8bcdee373e"
+#define HEMERION_EKF_ERROR_CONVENTION "left-invariant"
+#define HEMERION_EKF_ERROR_CONVENTION_RIGHT_INVARIANT 0
+#define HEMERION_EKF_COVARIANCE_RESET 1
 #define HEMERION_EKF_ERROR_DIM 19
 #define HEMERION_EKF_NOISE_DIM 16
 
@@ -90,7 +93,7 @@
 
 #define HEMERION_EKF_TRANSITION_N_IN 60
 #define HEMERION_EKF_TRANSITION_N_OUT 722
-#define HEMERION_EKF_TRANSITION_N_TMP 95
+#define HEMERION_EKF_TRANSITION_N_TMP 60
 #define HEMERION_EKF_TRANSITION_IN_STATE 0
 #define HEMERION_EKF_TRANSITION_IN_GYRO 25
 #define HEMERION_EKF_TRANSITION_IN_ACCEL 28
@@ -102,7 +105,7 @@
 
 #define HEMERION_EKF_GNSS_POSITION_N_IN 37
 #define HEMERION_EKF_GNSS_POSITION_N_OUT 69
-#define HEMERION_EKF_GNSS_POSITION_N_TMP 0
+#define HEMERION_EKF_GNSS_POSITION_N_TMP 3
 #define HEMERION_EKF_GNSS_POSITION_IN_STATE 0
 #define HEMERION_EKF_GNSS_POSITION_IN_Y 25
 #define HEMERION_EKF_GNSS_POSITION_IN_MEAS_COV 28
@@ -112,7 +115,7 @@
 
 #define HEMERION_EKF_GNSS_VELOCITY_N_IN 37
 #define HEMERION_EKF_GNSS_VELOCITY_N_OUT 69
-#define HEMERION_EKF_GNSS_VELOCITY_N_TMP 0
+#define HEMERION_EKF_GNSS_VELOCITY_N_TMP 3
 #define HEMERION_EKF_GNSS_VELOCITY_IN_STATE 0
 #define HEMERION_EKF_GNSS_VELOCITY_IN_Y 25
 #define HEMERION_EKF_GNSS_VELOCITY_IN_MEAS_COV 28
@@ -133,7 +136,7 @@
 
 #define HEMERION_EKF_MAGNETOMETER_N_IN 32
 #define HEMERION_EKF_MAGNETOMETER_N_OUT 69
-#define HEMERION_EKF_MAGNETOMETER_N_TMP 3
+#define HEMERION_EKF_MAGNETOMETER_N_TMP 0
 #define HEMERION_EKF_MAGNETOMETER_IN_STATE 0
 #define HEMERION_EKF_MAGNETOMETER_IN_Y 25
 #define HEMERION_EKF_MAGNETOMETER_IN_REF_FIELD 28
@@ -144,10 +147,16 @@
 
 #define HEMERION_EKF_RETRACT_N_IN 44
 #define HEMERION_EKF_RETRACT_N_OUT 25
-#define HEMERION_EKF_RETRACT_N_TMP 21
+#define HEMERION_EKF_RETRACT_N_TMP 14
 #define HEMERION_EKF_RETRACT_IN_STATE 0
 #define HEMERION_EKF_RETRACT_IN_DELTA 25
 #define HEMERION_EKF_RETRACT_OUT_STATE 0
+
+#define HEMERION_EKF_COVARIANCE_RESET_N_IN 19
+#define HEMERION_EKF_COVARIANCE_RESET_N_OUT 361
+#define HEMERION_EKF_COVARIANCE_RESET_N_TMP 35
+#define HEMERION_EKF_COVARIANCE_RESET_IN_DELTA 0
+#define HEMERION_EKF_COVARIANCE_RESET_OUT_J 0
 
 /* Each function reads x[0 .. N_IN) and writes y[0 .. N_OUT); x and y must not overlap.
  * N_TMP doubles of automatic storage are used by the function. */
@@ -162,6 +171,7 @@ void hemerion_ekf_gnss_velocity(const double* x, double* y);
 void hemerion_ekf_barometer(const double* x, double* y);
 void hemerion_ekf_magnetometer(const double* x, double* y);
 void hemerion_ekf_retract(const double* x, double* y);
+void hemerion_ekf_covariance_reset(const double* x, double* y);
 
 #ifdef __cplusplus
 }

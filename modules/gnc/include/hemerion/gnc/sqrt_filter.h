@@ -10,14 +10,16 @@
 /// The mathematics -- state propagation, transition matrix and process noise, measurement models, retraction -- is
 /// Aetherion's, delivered as generated C (src/hemerion_ekf.c). This file is the hand-written skeleton around it: it
 /// owns the numerical form of the covariance, which Aetherion's step 7b decided to be a square root: P = S S^T.
-/// Right-invariant error with a Joseph-form float32 covariance loses positive definiteness; with the factor it does not
-/// (Aetherion doc/sensor_fusion.rst, "Follow-up: square-root covariance and a rocket ascent").
+/// The error is left-invariant (body axes), and the covariance is reset after every applied update (Aetherion
+/// ADR-0009).
 ///
 ///   predict   S+ = R^T from the QR of [Phi S, Lq]^T, with Qd = Lq Lq^T (pivoted Cholesky, Qd has rank < n).
 ///   update    R = Rc Rc^T is whitened out, then each scalar row is applied by Potter's square-root update,
 ///             S+ = S (I - gamma f f^T), f = S^T h, gamma = 1 / (|f|^2 + 1 + sqrt(|f|^2 + 1)).
 ///             Rows are chained in error-state space (innovation z_j - h_j delta), one retraction at the end, so the
 ///             result equals the batch update the reference filter makes.
+///   reset     S <- J(delta) S, with J the group Jacobian of the correction: the covariance then describes the error
+///             about the corrected estimate.
 ///
 /// No heap, no exceptions, no recursion. The generated functions are double precision and are called through small
 /// double staging buffers (22 + 512 values at most); the state, the factor and all products in the skeleton
