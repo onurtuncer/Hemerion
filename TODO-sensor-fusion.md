@@ -75,7 +75,11 @@ Not built:
       and yaw is consistent. This closes the case-11 overconfidence of the
       first batch, and supersedes "S in float32" (2026-12-03).
       `doc/explanation/gnc_navigation.rst`, "250 Hz and float32".
-- [ ] Tilt is conservative at 250 Hz (ANEES 0.95 against 2, below the band).
+- [ ] Tilt is conservative at 250 Hz (ANEES 0.95 against 2, below the band; 0.54
+      on case 11 with the left-invariant filter). Likely cause found on
+      2026-12-28: the initial accelerometer-bias sigma is 0.05 m/s² where the
+      model draws 0.02. Decide on the priors (0.02 m/s², 1 mrad/s) and on the
+      barometer sigma (0.34 m), then fly case 11 again.
 - [ ] Record the 50-seed step-10 campaign again at 250 Hz
       (`step10-monte-carlo.yml`). Twenty seeds of case 11 are in
       `doc/explanation/gnc_navigation.rst`.
@@ -98,7 +102,12 @@ Not built:
       Aetherion `16e4339` (PR #199), hash `0x1e66518a95f456f1`. A step with a fix
       takes 639 000 instructions (was 616 000), the largest 1.038 million (was
       1.015 million), and the stack is unchanged.
-- [ ] Fly the step-10 Monte Carlo again with this filter.
+- [x] Fly the step-10 Monte Carlo again with this filter: ten paired seeds of
+      cases 11, 12, 13.3 and 13.4 against `695a7a5`. Alike with GNSS, much better
+      without (case 12 tilt 10.0 to 2.0 degrees). Figures in
+      `doc/explanation/gnc_navigation.rst`, "Flown against the right-invariant
+      filter".
+- [ ] The same with 50 seeds, on GitHub (`step10-monte-carlo.yml`).
 
 ## Decided (2026-11-05)
 
