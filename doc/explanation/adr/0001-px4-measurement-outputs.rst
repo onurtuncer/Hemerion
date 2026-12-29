@@ -163,7 +163,7 @@ Combinations tested together:
      - Aetherion
      - PX4
      - Status
-   * - next minor release
+   * - 0.11.0
      - 1
      - 0.22.0 or later
      - v1.18.0
