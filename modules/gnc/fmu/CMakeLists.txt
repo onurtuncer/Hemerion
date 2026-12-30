@@ -58,7 +58,12 @@ if(Python3_Interpreter_FOUND)
                  "fmu"
                  TIMEOUT
                  300)
+    # The PX4 bridge profile of examples/f16_px4 against the packaged FMUs.
+    add_test(NAME fmu.px4_bridge_profile
+             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tests/fmu/test_px4_bridge_profile.py"
+                     "${HEMERION_FMU_OUTPUT_DIR}/fmi2")
+    set_tests_properties(fmu.px4_bridge_profile PROPERTIES LABELS "fmu")
   else()
-    message(STATUS "Python has no fmpy -- fmu.hemerion_gnc_fmu.decoded_samples not added")
+    message(STATUS "Python has no fmpy -- fmu.hemerion_gnc_fmu.decoded_samples and fmu.px4_bridge_profile not added")
   endif()
 endif()
