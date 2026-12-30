@@ -40,6 +40,9 @@ way it is, see :ref:`explanation`.
    * - :doc:`fly_f16_with_px4`
      - Fly the F-16 with PX4 on Hemerion's sensors and compare the two
        navigation filters.
+   * - :doc:`fly_f16_with_px4_bridge`
+     - The same flight through Aetherion's PX4 bridge: faster, with scenarios,
+       and several at once.
 
 .. toctree::
    :hidden:
@@ -53,3 +56,4 @@ way it is, see :ref:`explanation`.
    fly_with_magnetometer
    measure_filter_timing
    fly_f16_with_px4
+   fly_f16_with_px4_bridge

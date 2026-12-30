@@ -1,0 +1,76 @@
+{
+  "channels": {"imu": "fmu", "baro": "fmu", "gnss": "fmu", "mag": "fmu", "diffp": "ideal"},
+  "fmus": [
+    {
+      "name": "imu",
+      "fmu": "hemerion_imu_fmu.fmu",
+      "parameters": {
+        "sample_rate_hz": 250.0,
+        "bring_up_timeout_s": 10.0,
+        "accel_noise_density_mps2_sqrt_hz": 5e-3,
+        "gyro_noise_density_rad_s_sqrt_hz": 2e-4
+      },
+      "inputs": {
+        "f_x_mps2": "plant:out.specificForce_x_m_s2",
+        "f_y_mps2": "plant:out.specificForce_y_m_s2",
+        "f_z_mps2": "plant:out.specificForce_z_m_s2",
+        "p_rad_s": "plant:out.p_rad_s",
+        "q_rad_s": "plant:out.q_rad_s",
+        "r_rad_s": "plant:out.r_rad_s"
+      }
+    },
+    {
+      "name": "baro",
+      "fmu": "hemerion_bmp390_fmu.fmu",
+      "parameters": {"bring_up_timeout_s": 10.0},
+      "inputs": {
+        "h_m": "plant:out.alt_m",
+        "p_Pa": "plant:out.P_Pa",
+        "T_degC": {"from": "plant:out.T_K", "offset": -273.15}
+      }
+    },
+    {
+      "name": "gps",
+      "fmu": "hemerion_gps_fmu.fmu",
+      "every": 25,
+      "inputs": {
+        "latitude_deg": "plant:out.lat_deg",
+        "longitude_deg": "plant:out.lon_deg",
+        "altitude_m": "plant:out.alt_m",
+        "v_north_mps": "plant:out.v_north_m_s",
+        "v_east_mps": "plant:out.v_east_m_s",
+        "v_down_mps": "plant:out.v_down_m_s"
+      }
+    },
+    {
+      "name": "mag",
+      "fmu": "hemerion_mmc5983ma_fmu.fmu",
+      "parameters": {"bring_up_timeout_s": 10.0},
+      "inputs": {"b_x_ut": "field:x_ut", "b_y_ut": "field:y_ut", "b_z_ut": "field:z_ut"}
+    },
+    {
+      "name": "gnc",
+      "fmu": "hemerion_gnc_fmu.fmu",
+      "parameters": {
+        "lat0_deg": 36.01917,
+        "lon0_deg": -75.67444,
+        "alt0_m": 3052.0,
+        "fix_period_s": 0.1,
+        "use_magnetometer": 1,
+        "mag_latency_s": 0.0
+      },
+      "initial_inputs": {
+        "init_lat_deg": "plant:out.lat_deg",
+        "init_lon_deg": "plant:out.lon_deg",
+        "init_alt_m": "plant:out.alt_m",
+        "init_v_north_m_s": "plant:out.v_north_m_s",
+        "init_v_east_m_s": "plant:out.v_east_m_s",
+        "init_v_down_m_s": "plant:out.v_down_m_s",
+        "init_yaw_rad": "plant:out.yaw_rad",
+        "init_pitch_rad": "plant:out.pitch_rad",
+        "init_roll_rad": "plant:out.roll_rad"
+      }
+    }
+  ],
+  "decoder": "gnc"
+}

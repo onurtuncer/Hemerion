@@ -261,7 +261,9 @@ Implementation sequence
 4. Three-way run with the F-16 in trim: feasibility step of Aetherion
    ADR-0008. Done for three seeds with a script
    (:ref:`howto_fly_f16_with_px4`). The field is constant, the World Magnetic
-   Model's at the start position.
+   Model's at the start position. Since 2026-12-30 also through Aetherion's
+   bridge, with the field at the vehicle's position
+   (:ref:`howto_fly_f16_with_px4_bridge`).
 5. Magnetometer bring-up and channel. Done.
 6. Airspeed part, driver, FMU and channel.
 7. Scheduled three-way campaign with seeds.
@@ -304,6 +306,9 @@ Checked on 2026-12-24, on Linux with GCC 14:
 * Two runs with one seed give identical samples.
 * PX4 v1.18.0 flew the F-16 on these samples for three seeds. See
   :ref:`gnc_px4_comparison`.
+* On 2026-12-30 PX4 v1.18.0 flew it through Aetherion's bridge in turbulence of
+  2.9 m/s RMS for five seeds, all within the limits. The largest deviations were
+  11.0 m, 8.6 m/s and 4.7°.
 * At an explicit 100 Hz, the build with the longer history and the density
   defaults gives the same estimate, bit for bit, as the one before.
 * The integration gate passes at 250 Hz against the pinned Aetherion.
