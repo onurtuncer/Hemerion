@@ -22,3 +22,4 @@ Numbers are local to Hemerion. Aetherion keeps its own series.
    :maxdepth: 1
 
    0001-px4-measurement-outputs
+   0002-direct-bus-calls

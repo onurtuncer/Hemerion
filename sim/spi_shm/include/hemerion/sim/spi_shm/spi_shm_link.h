@@ -83,11 +83,19 @@ public:
   /// Requests shutdown and joins the service thread.
   ~SpiShmPeripheral();
 
+  /// Who delivers bus events to the device.
+  enum class Service : std::uint8_t
+  {
+    kDirectIfPossible,  ///< A controller in this process calls the device in its own thread; otherwise the thread does.
+    kThreadOnly,        ///< Always the service thread, as if the controller were in another process.
+  };
+
   /// Starts servicing transfers with `device`, which must outlive this object.
-  /// From here on `device`'s chip_select()/shift() are called from the service
-  /// thread, so a device model shared with a stepping simulation has to do its
-  /// own locking.
-  void start(SpiPeripheral& device);
+  /// From here on `device`'s bus events come from the service thread or, if the
+  /// controller is in this process, from the thread that calls the controller.
+  /// A device model shared with a stepping simulation has to do its own
+  /// locking, and that thread must not hold the lock.
+  void start(SpiPeripheral& device, Service service = Service::kDirectIfPossible);
 
   /// Stops the service thread and marks the bus shut down.
   void stop();
@@ -105,6 +113,7 @@ private:
   explicit SpiShmPeripheral(shm_bridge::ShmSegment segment);
 
   void service_loop(SpiPeripheral& device);
+  static void serve_direct(void* self) noexcept;
 
   [[nodiscard]] SpiBusRegion& region() noexcept;
   [[nodiscard]] const SpiBusRegion& region() const noexcept;
@@ -112,6 +121,7 @@ private:
   shm_bridge::ShmSegment segment_;
   std::thread service_thread_;
   std::atomic<bool> stop_requested_{ false };
+  SpiPeripheral* device_ = nullptr;
 };
 
 /// Controller (MCU-side) endpoint.
@@ -160,6 +170,7 @@ private:
   [[nodiscard]] const SpiBusRegion& region() const noexcept;
 
   shm_bridge::ShmSegment segment_;
+  std::uint64_t process_ = shm_bridge::process_identity();
 };
 
 }  // namespace hemerion::sim::spi_shm

@@ -19,3 +19,9 @@ set_tests_properties(shm_bridge.segment PROPERTIES LABELS "unit")
 
 add_test(NAME shm_bridge.bridge COMMAND test_hemerion_shm_bridge_bridge)
 set_tests_properties(shm_bridge.bridge PROPERTIES LABELS "unit")
+
+add_executable(test_hemerion_shm_bridge_direct_call test_direct_call.cpp)
+target_link_libraries(test_hemerion_shm_bridge_direct_call PRIVATE hemerion_shm_bridge hemerion_test_support)
+
+add_test(NAME shm_bridge.direct_call COMMAND test_hemerion_shm_bridge_direct_call)
+set_tests_properties(shm_bridge.direct_call PROPERTIES LABELS "unit")

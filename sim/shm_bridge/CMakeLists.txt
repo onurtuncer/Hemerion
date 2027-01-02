@@ -12,7 +12,7 @@
 
 find_package(Threads REQUIRED)
 
-add_library(hemerion_shm_bridge STATIC src/shm_segment.cpp src/shm_bridge.cpp)
+add_library(hemerion_shm_bridge STATIC src/shm_segment.cpp src/shm_bridge.cpp src/direct_call.cpp)
 
 target_include_directories(hemerion_shm_bridge PUBLIC include)
 target_compile_features(hemerion_shm_bridge PUBLIC cxx_std_23)

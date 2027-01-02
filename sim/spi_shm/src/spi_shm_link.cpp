@@ -35,7 +35,24 @@ void backoff(int& spins)
   std::this_thread::sleep_for(kBackoff);
 }
 
+// The service thread's pause while a controller of the same process calls the device directly and posts nothing.
+constexpr auto kDirectClientPause = std::chrono::milliseconds(2);
+
 [[nodiscard]] std::uint32_t phase_value(BusPhase phase) { return static_cast<std::uint32_t>(phase); }
+
+// One posted transfer, from the request in the region to the answer in it.
+void serve(SpiPeripheral& device, SpiBusRegion& bus)
+{
+  const std::size_t length = std::min<std::size_t>(bus.length, kMaxTransferBytes);
+  device.chip_select(true);
+  for (std::size_t i = 0; i < length; ++i)
+  {
+    bus.miso[i] = device.shift(bus.mosi[i]);
+  }
+  device.chip_select(false);
+
+  bus.transfer_index.fetch_add(1, std::memory_order_relaxed);
+}
 
 }  // namespace
 
@@ -60,7 +77,7 @@ SpiShmPeripheral::SpiShmPeripheral(ShmSegment segment) : segment_(std::move(segm
 
 SpiShmPeripheral::~SpiShmPeripheral() { stop(); }
 
-void SpiShmPeripheral::start(SpiPeripheral& device)
+void SpiShmPeripheral::start(SpiPeripheral& device, Service service)
 {
   if (service_thread_.joinable())
   {
@@ -68,11 +85,17 @@ void SpiShmPeripheral::start(SpiPeripheral& device)
   }
   stop_requested_.store(false, std::memory_order_relaxed);
   service_thread_ = std::thread([this, &device] { service_loop(device); });
+  device_ = &device;
+  if (service == Service::kDirectIfPossible)
+  {
+    shm_bridge::open_direct_entry(region().direct, &serve_direct, this);
+  }
   region().peripheral_ready.store(1, std::memory_order_release);
 }
 
 void SpiShmPeripheral::stop()
 {
+  shm_bridge::close_direct_entry(region().direct);
   stop_requested_.store(true, std::memory_order_relaxed);
   if (service_thread_.joinable())
   {
@@ -100,6 +123,12 @@ std::uint64_t SpiShmPeripheral::transfers_serviced() const
   return region().transfer_index.load(std::memory_order_acquire);
 }
 
+void SpiShmPeripheral::serve_direct(void* self) noexcept
+{
+  auto& peripheral = *static_cast<SpiShmPeripheral*>(self);
+  serve(*peripheral.device_, peripheral.region());
+}
+
 void SpiShmPeripheral::service_loop(SpiPeripheral& device)
 {
   SpiBusRegion& bus = region();
@@ -108,20 +137,19 @@ void SpiShmPeripheral::service_loop(SpiPeripheral& device)
   {
     if (bus.phase.load(std::memory_order_acquire) != phase_value(BusPhase::kTransferPosted))
     {
-      backoff(spins);
+      if (shm_bridge::has_direct_client(bus.direct))
+      {
+        std::this_thread::sleep_for(kDirectClientPause);
+      }
+      else
+      {
+        backoff(spins);
+      }
       continue;
     }
     spins = 0;
 
-    const std::size_t length = std::min<std::size_t>(bus.length, kMaxTransferBytes);
-    device.chip_select(true);
-    for (std::size_t i = 0; i < length; ++i)
-    {
-      bus.miso[i] = device.shift(bus.mosi[i]);
-    }
-    device.chip_select(false);
-
-    bus.transfer_index.fetch_add(1, std::memory_order_relaxed);
+    serve(device, bus);
     bus.phase.store(phase_value(BusPhase::kTransferComplete), std::memory_order_release);
   }
 }
@@ -158,8 +186,10 @@ std::optional<SpiShmController> SpiShmController::attach(const std::string& bus_
     return std::nullopt;
   }
 
+  SpiShmController controller(std::move(*segment));
+  bus->direct.client.store(controller.process_, std::memory_order_release);
   bus->controller_attached.store(1, std::memory_order_release);
-  return SpiShmController(std::move(*segment));
+  return controller;
 }
 
 std::optional<SpiShmController> SpiShmController::attach_within(const std::string& bus_name,
@@ -188,6 +218,7 @@ SpiShmController::~SpiShmController()
   // A moved-from controller has no mapping and must not touch the region.
   if (segment_.data() != nullptr)
   {
+    region().direct.client.store(0, std::memory_order_release);
     region().controller_attached.store(0, std::memory_order_release);
   }
 }
@@ -219,7 +250,32 @@ bool SpiShmController::transfer(const std::uint8_t* tx,
     std::memset(bus.mosi.data(), 0, length);
   }
   bus.length = static_cast<std::uint32_t>(length);
-  bus.phase.store(phase_value(BusPhase::kTransferPosted), std::memory_order_release);
+
+  switch (shm_bridge::call_directly(bus.direct, process_))
+  {
+    case shm_bridge::DirectCall::kDone:
+      if (rx != nullptr)
+      {
+        std::memcpy(rx, bus.miso.data(), length);
+      }
+      return true;
+    case shm_bridge::DirectCall::kClosed:
+      return false;
+    case shm_bridge::DirectCall::kNotAvailable:
+      break;
+  }
+
+  // Exchanges, here and below, because the peripheral may shut down at any moment: a plain store could overwrite that,
+  // and the next wait would last until its timeout.
+  std::uint32_t before = bus.phase.load(std::memory_order_acquire);
+  do
+  {
+    if (before == phase_value(BusPhase::kShutdownRequested))
+    {
+      return false;
+    }
+  } while (!bus.phase.compare_exchange_weak(
+      before, phase_value(BusPhase::kTransferPosted), std::memory_order_acq_rel, std::memory_order_acquire));
 
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   int spins = 0;
@@ -249,7 +305,9 @@ bool SpiShmController::transfer(const std::uint8_t* tx,
   {
     std::memcpy(rx, bus.miso.data(), length);
   }
-  bus.phase.store(phase_value(BusPhase::kIdle), std::memory_order_release);
+  std::uint32_t complete = phase_value(BusPhase::kTransferComplete);
+  bus.phase.compare_exchange_strong(
+      complete, phase_value(BusPhase::kIdle), std::memory_order_acq_rel, std::memory_order_acquire);
   return true;
 }
 
