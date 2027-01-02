@@ -89,6 +89,11 @@ when the FMU steps, and for the same reason: real silicon answers its address
 whenever the controller starts a transaction, not when the part's physics model
 happens to be integrating.
 
+If the controller is in the same process, as in a co-simulation host that loads all
+FMUs, no thread is involved: the controller calls the part in its own thread
+(:ref:`adr_0002`). ``Service::kThreadOnly`` switches that off for one peripheral.
+On macOS the service thread is always used.
+
 All four regions are standard-layout blocks mapped or sent between two separate
 binaries, so each carries a ``kProtocolVersion`` that the attaching side checks.
 Bump it whenever a field's order, type or size changes.
@@ -116,6 +121,11 @@ Handshake
 ---------
 
 .. doxygenfile:: hemerion/sim/shm_bridge/shm_bridge.h
+
+Direct calls within one process
+-------------------------------
+
+.. doxygenfile:: hemerion/sim/shm_bridge/direct_call.h
 
 UDP step bridge
 ===============

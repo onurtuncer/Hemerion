@@ -15,7 +15,7 @@ FMUs and the Aetherion plant FMU.
 | `renode/` | Renode board definitions (`.repl`) and emulation scripts (`.resc`) for STM32H7/STM32F4 SWIL targets |
 | `fmi/` | **planned.** FMI 2.0 co-simulation master. The directory holds a `package.xml` and nothing else — no `master.cpp`, no `plant/`, no `CMakeLists.txt`. The working end-to-end co-simulation today is `examples/rocket_gps_ecos`, which uses Ecos as the master instead |
 | `i2c_shm/` | Simulated I2C bus in shared memory, plus the host tools that bridge it to an emulated controller (see `renode/i2c_bridge/DESIGN.md`) |
-| `shm_bridge/` | Shared-memory transport between the FMI master and a locally running Aetherion process |
+| `shm_bridge/` | Shared-memory transport between the FMI master and a locally running Aetherion process; also the direct call the two bus links use when both sides are one process |
 | `spi_shm/` | Simulated SPI bus in shared memory: sensor FMUs answer chip-select-framed transfers from host or emulated firmware |
 | `udp_bridge/` | UDP transport for the FMI master when Aetherion runs out-of-process or on a different host |
 

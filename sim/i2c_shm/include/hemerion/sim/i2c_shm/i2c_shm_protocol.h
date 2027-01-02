@@ -32,6 +32,8 @@
 /// in for the GPIO/EXTI line a board would wire between them.
 #pragma once
 
+#include "hemerion/sim/shm_bridge/direct_call.h"
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -44,7 +46,7 @@ namespace hemerion::sim::i2c_shm
 /// Layout version stamped into I2cBusRegion::protocol_version. Bump it on any
 /// change to the region's field order, types, or sizes; the controller side
 /// refuses to attach to a region carrying a different value.
-inline constexpr std::uint32_t kProtocolVersion = 1;
+inline constexpr std::uint32_t kProtocolVersion = 2;
 
 /// Longest write phase / read phase the bus carries [bytes each]. Generous next
 /// to what a register-level sensor driver issues (a handful of bytes), and the
@@ -98,6 +100,7 @@ struct I2cBusRegion
   /// Interrupt line, peripheral -> controller. A level, not an edge, exactly
   /// like a part's INT pin: the controller samples it whenever it likes.
   std::atomic<std::uint32_t> interrupt_line{ 0 };
+  shm_bridge::DirectEntry direct;  ///< For a controller in the peripheral's own process; see direct_call.h.
   std::atomic<std::uint64_t> transaction_index{ 0 };  ///< Transactions completed so far this run.
 
   /// Only valid while phase is kTransactionPosted (address/write/read lengths

@@ -90,11 +90,19 @@ public:
   /// Requests shutdown and joins the service thread.
   ~I2cShmPeripheral();
 
-  /// Starts servicing transactions with `device`, which must outlive this
-  /// object. From here on `device`'s bus events are delivered from the service
-  /// thread, so a device model shared with a stepping simulation has to do its
-  /// own locking.
-  void start(I2cPeripheral& device);
+  /// Who delivers bus events to the device.
+  enum class Service : std::uint8_t
+  {
+    kDirectIfPossible,  ///< A controller in this process calls the device in its own thread; otherwise the thread does.
+    kThreadOnly,        ///< Always the service thread, as if the controller were in another process.
+  };
+
+  /// Starts servicing transactions with `device`, which must outlive this object.
+  /// From here on `device`'s bus events come from the service thread or, if the
+  /// controller is in this process, from the thread that calls the controller.
+  /// A device model shared with a stepping simulation has to do its own
+  /// locking, and that thread must not hold the lock.
+  void start(I2cPeripheral& device, Service service = Service::kDirectIfPossible);
 
   /// Stops the service thread and marks the bus shut down.
   void stop();
@@ -112,6 +120,7 @@ private:
   explicit I2cShmPeripheral(shm_bridge::ShmSegment segment);
 
   void service_loop(I2cPeripheral& device);
+  static void serve_direct(void* self) noexcept;
 
   [[nodiscard]] I2cBusRegion& region() noexcept;
   [[nodiscard]] const I2cBusRegion& region() const noexcept;
@@ -119,6 +128,7 @@ private:
   shm_bridge::ShmSegment segment_;
   std::thread service_thread_;
   std::atomic<bool> stop_requested_{ false };
+  I2cPeripheral* device_ = nullptr;
 };
 
 /// Controller (MCU-side) endpoint.
@@ -182,6 +192,7 @@ private:
   [[nodiscard]] const I2cBusRegion& region() const noexcept;
 
   shm_bridge::ShmSegment segment_;
+  std::uint64_t process_ = shm_bridge::process_identity();
 };
 
 }  // namespace hemerion::sim::i2c_shm

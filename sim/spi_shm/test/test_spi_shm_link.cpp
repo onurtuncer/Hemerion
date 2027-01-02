@@ -32,6 +32,8 @@ namespace
 
 constexpr auto kTimeout = 2000ms;
 
+using Service = SpiShmPeripheral::Service;
+
 // Peripheral whose answer to byte k depends on bytes 0..k-1 -- the property a
 // per-transfer handshake has to preserve for a device model to be written the
 // way a datasheet describes the part.
@@ -73,13 +75,13 @@ void test_attach_before_create_fails()
   assert(!controller.has_value());
 }
 
-void test_transfer_round_trip()
+void test_transfer_round_trip(Service service)
 {
   auto peripheral = SpiShmPeripheral::create("hemerion_test_spi_round_trip");
   assert(peripheral != nullptr);
 
   EchoPlusIndex device;
-  peripheral->start(device);
+  peripheral->start(device, service);
 
   std::optional<SpiShmController> controller =
       SpiShmController::attach_within("hemerion_test_spi_round_trip", kTimeout);
@@ -111,12 +113,12 @@ void test_transfer_round_trip()
   assert(controller->transfer_index() == 2);
 }
 
-void test_longest_transfer_and_rejected_lengths()
+void test_longest_transfer_and_rejected_lengths(Service service)
 {
   auto peripheral = SpiShmPeripheral::create("hemerion_test_spi_lengths");
   assert(peripheral != nullptr);
   EchoPlusIndex device;
-  peripheral->start(device);
+  peripheral->start(device, service);
 
   std::optional<SpiShmController> controller = SpiShmController::attach_within("hemerion_test_spi_lengths", kTimeout);
   assert(controller.has_value());
@@ -134,12 +136,12 @@ void test_longest_transfer_and_rejected_lengths()
   assert(!controller->transfer(tx.data(), rx.data(), tx.size(), kTimeout));
 }
 
-void test_data_ready_line()
+void test_data_ready_line(Service service)
 {
   auto peripheral = SpiShmPeripheral::create("hemerion_test_spi_drdy");
   assert(peripheral != nullptr);
   EchoPlusIndex device;
-  peripheral->start(device);
+  peripheral->start(device, service);
 
   std::optional<SpiShmController> controller = SpiShmController::attach_within("hemerion_test_spi_drdy", kTimeout);
   assert(controller.has_value());
@@ -153,12 +155,12 @@ void test_data_ready_line()
 
 // A controller must not hang when the simulated part powers down mid-run --
 // the FMU terminating is the normal end of every co-simulation.
-void test_shutdown_unblocks_the_controller()
+void test_shutdown_unblocks_the_controller(Service service)
 {
   auto peripheral = SpiShmPeripheral::create("hemerion_test_spi_shutdown");
   assert(peripheral != nullptr);
   EchoPlusIndex device;
-  peripheral->start(device);
+  peripheral->start(device, service);
 
   std::optional<SpiShmController> controller = SpiShmController::attach_within("hemerion_test_spi_shutdown", kTimeout);
   assert(controller.has_value());
@@ -176,11 +178,15 @@ void test_shutdown_unblocks_the_controller()
 
 int main()
 {
-  test_attach_before_create_fails();
-  test_transfer_round_trip();
-  test_longest_transfer_and_rejected_lengths();
-  test_data_ready_line();
-  test_shutdown_unblocks_the_controller();
+  // Directly in the controller's thread, and through the service thread as between two processes.
+  for (const auto service : { Service::kDirectIfPossible, Service::kThreadOnly })
+  {
+    test_attach_before_create_fails();
+    test_transfer_round_trip(service);
+    test_longest_transfer_and_rejected_lengths(service);
+    test_data_ready_line(service);
+    test_shutdown_unblocks_the_controller(service);
+  }
 
   std::puts("test_spi_shm_link: all checks passed");
   return 0;

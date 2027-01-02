@@ -35,6 +35,9 @@ void backoff(int& spins)
   std::this_thread::sleep_for(kBackoff);
 }
 
+// The service thread's pause while a controller of the same process calls the device directly and posts nothing.
+constexpr auto kDirectClientPause = std::chrono::milliseconds(2);
+
 [[nodiscard]] std::uint32_t phase_value(BusPhase phase) { return static_cast<std::uint32_t>(phase); }
 
 [[nodiscard]] std::uint32_t result_value(TransactionResult result) { return static_cast<std::uint32_t>(result); }
@@ -88,6 +91,14 @@ void backoff(int& spins)
   return result;
 }
 
+// One posted transaction, from the request in the region to the answer in it.
+void serve(I2cPeripheral& device, I2cBusRegion& bus)
+{
+  bus.result = result_value(run_transaction(device, bus));
+
+  bus.transaction_index.fetch_add(1, std::memory_order_relaxed);
+}
+
 }  // namespace
 
 // ------------------------------------------------------------------------------
@@ -111,7 +122,7 @@ I2cShmPeripheral::I2cShmPeripheral(ShmSegment segment) : segment_(std::move(segm
 
 I2cShmPeripheral::~I2cShmPeripheral() { stop(); }
 
-void I2cShmPeripheral::start(I2cPeripheral& device)
+void I2cShmPeripheral::start(I2cPeripheral& device, Service service)
 {
   if (service_thread_.joinable())
   {
@@ -119,11 +130,17 @@ void I2cShmPeripheral::start(I2cPeripheral& device)
   }
   stop_requested_.store(false, std::memory_order_relaxed);
   service_thread_ = std::thread([this, &device] { service_loop(device); });
+  device_ = &device;
+  if (service == Service::kDirectIfPossible)
+  {
+    shm_bridge::open_direct_entry(region().direct, &serve_direct, this);
+  }
   region().peripheral_ready.store(1, std::memory_order_release);
 }
 
 void I2cShmPeripheral::stop()
 {
+  shm_bridge::close_direct_entry(region().direct);
   stop_requested_.store(true, std::memory_order_relaxed);
   if (service_thread_.joinable())
   {
@@ -151,6 +168,12 @@ std::uint64_t I2cShmPeripheral::transactions_serviced() const
   return region().transaction_index.load(std::memory_order_acquire);
 }
 
+void I2cShmPeripheral::serve_direct(void* self) noexcept
+{
+  auto& peripheral = *static_cast<I2cShmPeripheral*>(self);
+  serve(*peripheral.device_, peripheral.region());
+}
+
 void I2cShmPeripheral::service_loop(I2cPeripheral& device)
 {
   I2cBusRegion& bus = region();
@@ -159,14 +182,19 @@ void I2cShmPeripheral::service_loop(I2cPeripheral& device)
   {
     if (bus.phase.load(std::memory_order_acquire) != phase_value(BusPhase::kTransactionPosted))
     {
-      backoff(spins);
+      if (shm_bridge::has_direct_client(bus.direct))
+      {
+        std::this_thread::sleep_for(kDirectClientPause);
+      }
+      else
+      {
+        backoff(spins);
+      }
       continue;
     }
     spins = 0;
 
-    bus.result = result_value(run_transaction(device, bus));
-
-    bus.transaction_index.fetch_add(1, std::memory_order_relaxed);
+    serve(device, bus);
     bus.phase.store(phase_value(BusPhase::kTransactionComplete), std::memory_order_release);
   }
 }
@@ -203,8 +231,10 @@ std::optional<I2cShmController> I2cShmController::attach(const std::string& bus_
     return std::nullopt;
   }
 
+  I2cShmController controller(std::move(*segment));
+  bus->direct.client.store(controller.process_, std::memory_order_release);
   bus->controller_attached.store(1, std::memory_order_release);
-  return I2cShmController(std::move(*segment));
+  return controller;
 }
 
 std::optional<I2cShmController> I2cShmController::attach_within(const std::string& bus_name,
@@ -233,6 +263,7 @@ I2cShmController::~I2cShmController()
   // A moved-from controller has no mapping and must not touch the region.
   if (segment_.data() != nullptr)
   {
+    region().direct.client.store(0, std::memory_order_release);
     region().controller_attached.store(0, std::memory_order_release);
   }
 }
@@ -266,6 +297,33 @@ I2cShmController::Result I2cShmController::transaction(std::uint8_t address,
   bus.target_address = address & 0x7FU;
   bus.write_length = static_cast<std::uint32_t>(write_length);
   bus.read_length = static_cast<std::uint32_t>(read_length);
+  const auto answer = [&] {
+    const std::uint32_t result = bus.result;
+    if (result == result_value(TransactionResult::kAcknowledged) && read_length > 0 && read_bytes != nullptr)
+    {
+      std::memcpy(read_bytes, bus.read_bytes.data(), read_length);
+    }
+    switch (result)
+    {
+      case 1U:
+        return Result::kAddressNack;
+      case 2U:
+        return Result::kDataNack;
+      default:
+        return Result::kOk;
+    }
+  };
+
+  switch (shm_bridge::call_directly(bus.direct, process_))
+  {
+    case shm_bridge::DirectCall::kDone:
+      return answer();
+    case shm_bridge::DirectCall::kClosed:
+      return Result::kBusFault;
+    case shm_bridge::DirectCall::kNotAvailable:
+      break;
+  }
+
   bus.phase.store(phase_value(BusPhase::kTransactionPosted), std::memory_order_release);
 
   const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -292,22 +350,9 @@ I2cShmController::Result I2cShmController::transaction(std::uint8_t address,
     backoff(spins);
   }
 
-  const std::uint32_t result = bus.result;
-  if (result == result_value(TransactionResult::kAcknowledged) && read_length > 0 && read_bytes != nullptr)
-  {
-    std::memcpy(read_bytes, bus.read_bytes.data(), read_length);
-  }
+  const Result result = answer();
   bus.phase.store(phase_value(BusPhase::kIdle), std::memory_order_release);
-
-  switch (result)
-  {
-    case 1U:
-      return Result::kAddressNack;
-    case 2U:
-      return Result::kDataNack;
-    default:
-      return Result::kOk;
-  }
+  return result;
 }
 
 bool I2cShmController::interrupt_line() const { return region().interrupt_line.load(std::memory_order_acquire) != 0U; }

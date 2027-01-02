@@ -31,6 +31,8 @@
 /// standing in for the GPIO/EXTI line a board would wire between them.
 #pragma once
 
+#include "hemerion/sim/shm_bridge/direct_call.h"
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -43,7 +45,7 @@ namespace hemerion::sim::spi_shm
 /// Layout version stamped into SpiBusRegion::protocol_version. Bump it on any
 /// change to the region's field order, types, or sizes; the controller side
 /// refuses to attach to a region carrying a different value.
-inline constexpr std::uint32_t kProtocolVersion = 1;
+inline constexpr std::uint32_t kProtocolVersion = 2;
 
 /// Longest single chip-select-framed transfer the bus carries. Generous next to
 /// the burst sizes a sensor driver uses (tens of bytes), and the whole region is
@@ -85,6 +87,7 @@ struct SpiBusRegion
   /// Data-ready line, peripheral -> controller. A level, not an edge, exactly
   /// like DRDY: the controller samples it whenever it likes.
   std::atomic<std::uint32_t> interrupt_line{ 0 };
+  shm_bridge::DirectEntry direct;  ///< For a controller in the peripheral's own process; see direct_call.h.
   std::atomic<std::uint64_t> transfer_index{ 0 };  ///< Transfers completed so far this run.
 
   /// Only valid while phase is kTransferPosted (mosi/length) or
