@@ -54,12 +54,9 @@ std::uint64_t process_identity() noexcept
     return 0;
   }
   std::array<char, 1024> text{};
-  const std::size_t length = std::fread(text.data(), 1, text.size() - 1, file);
+  // Nothing read leaves an empty text, which has no parenthesis and gives 0 below.
+  [[maybe_unused]] const std::size_t length = std::fread(text.data(), 1, text.size() - 1, file);
   std::fclose(file);
-  if (length == 0U)
-  {
-    return 0;
-  }
   // Field 22 is the start time in clock ticks since boot. Field 2, the name, is in parentheses and may hold spaces, so
   // count from the last closing one: 20 spaces lie between it and field 22.
   const char* at = std::strrchr(text.data(), ')');

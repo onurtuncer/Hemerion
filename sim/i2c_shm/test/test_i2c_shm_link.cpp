@@ -12,10 +12,12 @@
 // machine without spawning a second process.
 // ------------------------------------------------------------------------------
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <thread>
 
@@ -221,6 +223,41 @@ void test_shutdown_fails_fast(Service service)
          I2cShmController::Result::kBusFault);
 }
 
+// The part is switched off while another thread keeps using the bus. Every transaction before that succeeds, and the
+// first one after it fails at once instead of waiting for its timeout.
+void test_stop_during_use(Service service)
+{
+  for (int round = 0; round < 20; ++round)
+  {
+    auto peripheral = I2cShmPeripheral::create("hemerion_test_i2c_stop_during_use");
+    assert(peripheral != nullptr);
+    RegisterFileDevice device;
+    peripheral->start(device, service);
+    std::optional<I2cShmController> controller =
+        I2cShmController::attach_within("hemerion_test_i2c_stop_during_use", kTimeout);
+    assert(controller.has_value());
+
+    std::atomic<int> done{ 0 };
+    std::chrono::steady_clock::duration last{};
+    std::thread user([&] {
+      auto began = std::chrono::steady_clock::now();
+      while (controller->transaction(kDeviceAddress, nullptr, 0, nullptr, 0, kTimeout) == I2cShmController::Result::kOk)
+      {
+        ++done;
+        began = std::chrono::steady_clock::now();
+      }
+      last = std::chrono::steady_clock::now() - began;
+    });
+    while (done < 3)
+    {
+      std::this_thread::sleep_for(10us);
+    }
+    peripheral->stop();
+    user.join();
+    assert(last < kTimeout / 2);
+  }
+}
+
 // Records which thread delivers the bus events.
 class ThreadRecorder final : public I2cPeripheral
 {
@@ -271,10 +308,13 @@ void test_two_processes()
   {
     std::optional<I2cShmController> controller =
         I2cShmController::attach_within("hemerion_test_i2c_two_processes", kTimeout);
+    const std::uint8_t pointer = 0;
     std::uint8_t byte = 0;
-    const bool ok = controller.has_value() && controller->transaction(kDeviceAddress, nullptr, 0, &byte, 1, kTimeout) ==
-                                                  I2cShmController::Result::kOk;
-    _exit(ok && byte == 0x5A ? 0 : 1);
+    const bool ok =
+        controller.has_value() &&
+        controller->transaction(kDeviceAddress, &pointer, 1, &byte, 1, kTimeout) == I2cShmController::Result::kOk;
+    // Not _exit(): a coverage build writes its counts at exit.
+    std::exit(ok && byte == 0x5A ? 0 : 1);
   }
   int status = 0;
   assert(waitpid(child, &status, 0) == child);
@@ -297,6 +337,7 @@ int main()
     test_data_nack_mid_write(service);
     test_interrupt_line(service);
     test_shutdown_fails_fast(service);
+    test_stop_during_use(service);
   }
   test_device_runs_in_the_expected_thread();
 #if !defined(_WIN32)

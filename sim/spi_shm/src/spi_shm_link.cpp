@@ -265,7 +265,17 @@ bool SpiShmController::transfer(const std::uint8_t* tx,
       break;
   }
 
-  bus.phase.store(phase_value(BusPhase::kTransferPosted), std::memory_order_release);
+  // Exchanges, here and below, because the peripheral may shut down at any moment: a plain store could overwrite that,
+  // and the next wait would last until its timeout.
+  std::uint32_t before = bus.phase.load(std::memory_order_acquire);
+  do
+  {
+    if (before == phase_value(BusPhase::kShutdownRequested))
+    {
+      return false;
+    }
+  } while (!bus.phase.compare_exchange_weak(
+      before, phase_value(BusPhase::kTransferPosted), std::memory_order_acq_rel, std::memory_order_acquire));
 
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   int spins = 0;
@@ -295,7 +305,9 @@ bool SpiShmController::transfer(const std::uint8_t* tx,
   {
     std::memcpy(rx, bus.miso.data(), length);
   }
-  bus.phase.store(phase_value(BusPhase::kIdle), std::memory_order_release);
+  std::uint32_t complete = phase_value(BusPhase::kTransferComplete);
+  bus.phase.compare_exchange_strong(
+      complete, phase_value(BusPhase::kIdle), std::memory_order_acq_rel, std::memory_order_acquire);
   return true;
 }
 

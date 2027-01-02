@@ -71,10 +71,7 @@ void test_close_waits_for_calls()
           auto& s = *static_cast<Service*>(context);
           for (int i = 0; i < 50; ++i)
           {
-            if (!s.alive)
-            {
-              s.used_after_close = true;
-            }
+            s.used_after_close = s.used_after_close || !s.alive;
           }
         },
         &service);

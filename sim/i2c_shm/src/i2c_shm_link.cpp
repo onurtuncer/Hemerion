@@ -324,7 +324,17 @@ I2cShmController::Result I2cShmController::transaction(std::uint8_t address,
       break;
   }
 
-  bus.phase.store(phase_value(BusPhase::kTransactionPosted), std::memory_order_release);
+  // Exchanges, here and below, because the peripheral may shut down at any moment: a plain store could overwrite that,
+  // and the next wait would last until its timeout.
+  std::uint32_t before = bus.phase.load(std::memory_order_acquire);
+  do
+  {
+    if (before == phase_value(BusPhase::kShutdownRequested))
+    {
+      return Result::kBusFault;
+    }
+  } while (!bus.phase.compare_exchange_weak(
+      before, phase_value(BusPhase::kTransactionPosted), std::memory_order_acq_rel, std::memory_order_acquire));
 
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   int spins = 0;
@@ -351,7 +361,9 @@ I2cShmController::Result I2cShmController::transaction(std::uint8_t address,
   }
 
   const Result result = answer();
-  bus.phase.store(phase_value(BusPhase::kIdle), std::memory_order_release);
+  std::uint32_t complete = phase_value(BusPhase::kTransactionComplete);
+  bus.phase.compare_exchange_strong(
+      complete, phase_value(BusPhase::kIdle), std::memory_order_acq_rel, std::memory_order_acquire);
   return result;
 }
 

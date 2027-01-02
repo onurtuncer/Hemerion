@@ -12,11 +12,13 @@
 // without spawning a second process.
 // ------------------------------------------------------------------------------
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <cstdint>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "hemerion/sim/spi_shm/spi_shm_link.h"
@@ -174,6 +176,41 @@ void test_shutdown_unblocks_the_controller(Service service)
   assert(!controller->transfer(tx.data(), rx.data(), tx.size(), kTimeout));
 }
 
+// The part is switched off while another thread keeps using the bus. Every transaction before that succeeds, and the
+// first one after it fails at once instead of waiting for its timeout.
+void test_stop_during_use(Service service)
+{
+  for (int round = 0; round < 20; ++round)
+  {
+    auto peripheral = SpiShmPeripheral::create("hemerion_test_spi_stop_during_use");
+    assert(peripheral != nullptr);
+    EchoPlusIndex device;
+    peripheral->start(device, service);
+    std::optional<SpiShmController> controller =
+        SpiShmController::attach_within("hemerion_test_spi_stop_during_use", kTimeout);
+    assert(controller.has_value());
+
+    std::atomic<int> done{ 0 };
+    std::chrono::steady_clock::duration last{};
+    std::thread user([&] {
+      auto began = std::chrono::steady_clock::now();
+      while (controller->transfer(nullptr, nullptr, 4, kTimeout))
+      {
+        ++done;
+        began = std::chrono::steady_clock::now();
+      }
+      last = std::chrono::steady_clock::now() - began;
+    });
+    while (done < 3)
+    {
+      std::this_thread::sleep_for(10us);
+    }
+    peripheral->stop();
+    user.join();
+    assert(last < kTimeout / 2);
+  }
+}
+
 }  // namespace
 
 int main()
@@ -186,6 +223,7 @@ int main()
     test_longest_transfer_and_rejected_lengths(service);
     test_data_ready_line(service);
     test_shutdown_unblocks_the_controller(service);
+    test_stop_during_use(service);
   }
 
   std::puts("test_spi_shm_link: all checks passed");
